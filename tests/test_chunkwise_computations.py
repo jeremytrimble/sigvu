@@ -18,7 +18,7 @@ import threading
 
 # Under "spawn" each worker re-imports numpy/scipy/sigvu, so the first chunk
 # takes seconds (~5s here) rather than being near-instant as it is under fork.
-CALLBACK_TIMEOUT_SEC = 120.0
+CALLBACK_TIMEOUT_SEC = 20.0
 
 
 def generate_numpy_binary_file(path: Path, num_samples: int):
