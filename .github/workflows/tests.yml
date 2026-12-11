@@ -27,7 +27,7 @@ jobs:
       if: runner.os == 'Linux'
       run: |
         sudo apt-get update
-        sudo apt-get install -y qt6-base-dev libqt6gui6t64 libgl1 libegl1 libxkbcommon-x11-0
+        sudo apt-get install -y qt6-base-dev libqt6gui6 libgl1 libegl1 libxkbcommon-x11-0
 
     - name: Install Qt dependencies (macOS)
       if: runner.os == 'macOS'
