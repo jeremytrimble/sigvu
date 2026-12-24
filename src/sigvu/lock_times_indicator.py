@@ -25,26 +25,29 @@ def _default_color() -> QColor:
 def make_lock_times_icon(
     locked: bool, size: int = INDICATOR_SIZE, color: QColor | None = None
 ) -> QIcon:
-    """Paint the 16px clock+hasp glyph. Pure function (no widget) for tests.
+    """Paint the clock+hasp glyph at ``size`` px. Pure function (no widget).
 
     Clock face fills the lower ~60% of the cell; a padlock hasp arc sits on
-    top. ``locked`` closes the hasp (right leg attaches to the clock top);
-    ``not locked`` draws it detached/raised on the right = "unlocked".
+    top. ``locked`` closes the hasp (legs meet the clock top); ``not locked``
+    pops it off (raised, right leg detached) = "unlocked".
+
+    NOTE: deliberately NO devicePixelRatio trickery -- QIcon has been
+    observed (PyQt6 6.10) ignoring the pixmap DPR and treating a 2x-drawn
+    pixmap as a size*2 LOGICAL icon, which clipped the glyph to its top-left
+    region in the status bar. One plain 1:1 pixmap renders correctly.
     """
-    scale = 2  # draw at 2x with devicePixelRatio for crisp rendering
-    s = float(size * scale)
+    s = float(size)
     pixmap = QPixmap(int(s), int(s))
     pixmap.fill(Qt.GlobalColor.transparent)
-    pixmap.setDevicePixelRatio(scale)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     pen = QPen(color if color is not None else _default_color())
-    pen.setWidthF(max(1.0, 0.07 * s))
+    pen.setWidthF(max(1.1, 0.075 * s))
     pen.setCapStyle(Qt.PenCapStyle.RoundCap)
     painter.setPen(pen)
 
-    # Clock face + hands (10:10 style).
-    face = QRectF(0.14 * s, 0.38 * s, 0.72 * s, 0.60 * s)
+    # Clock face + hands (10:10 style), kept inside the cell with pen margin.
+    face = QRectF(0.14 * s, 0.34 * s, 0.72 * s, 0.56 * s)
     painter.drawEllipse(face)
     cx, cy = face.center().x(), face.center().y()
     painter.drawLine(QPointF(cx, cy), QPointF(cx, cy - 0.24 * s))
@@ -52,8 +55,8 @@ def make_lock_times_icon(
 
     # Padlock hasp (shackle): upper half of an ellipse above the clock.
     if locked:
-        # Closed: full 180-degree arc; both ends reach the clock top.
-        hasp = QRectF(0.30 * s, 0.10 * s, 0.40 * s, 0.42 * s)
+        # Closed: full 180-degree arc; legs end exactly on the clock rim.
+        hasp = QRectF(0.30 * s, 0.10 * s, 0.40 * s, 0.52 * s)
         painter.drawArc(hasp, 0 * 16, 180 * 16)
     else:
         # Open: right leg detached -- arc starts past 3 o'clock and the whole
