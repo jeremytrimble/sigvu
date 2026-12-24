@@ -158,6 +158,8 @@ class AppState(QObject):
 
     lock_times_changed = pyqtSignal(bool, name="lock_times_changed")
 
+    sigvu_view_config_changed = pyqtSignal(str, name="sigvu_view_config_changed")
+
     # Maximum number of recent files to track
     MAX_RECENT_FILES = 10
 
@@ -211,9 +213,15 @@ class AppState(QObject):
         self._loaded_files.set_file_saved_status_changed(
             self._on_file_saved_status_changed
         )
+        self._loaded_files.set_sigvu_view_config_changed_callback(
+            self._on_sigvu_view_config_changed
+        )
 
     def _on_file_saved_status_changed(self, fileid: FileID, is_saved: bool):
         self.file_save_status_changed.emit(fileid, is_saved)
+
+    def _on_sigvu_view_config_changed(self, fileid: FileID):
+        self.sigvu_view_config_changed.emit(fileid)
 
     def _on_file_load_or_unload(self, fileid: FileID, action: LoadedFileAction):
         self.loaded_files_changed.emit(fileid, action)

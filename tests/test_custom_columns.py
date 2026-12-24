@@ -54,3 +54,87 @@ def test_filter_matches_values():
     assert keep.accepts("a") and not keep.accepts("c") and not keep.accepts(None)
     omit = ColumnFilter(kind="values", values={"a"}, exclude=True)
     assert not omit.accepts("a") and omit.accepts("c") and omit.accepts(None)
+
+
+class TestFilePersistence:
+    """sigvu:-namespaced global fields round-trip through save/load."""
+
+    def _load(self, qapp, tmpdir, extra_annots=None):
+        from conftest import load_capture  # tests/ has no __init__.py (Rev 2.4)
+
+        return load_capture(
+            qapp,
+            tmpdir,
+            extra_annots
+            or [
+                {
+                    "start_index": 0,
+                    "length": 100_000,
+                    "core:label": "a",
+                    "metrics": {"snr_db": 12.5},
+                }
+            ],
+        )
+
+    def test_defaults_empty(self, qapp, tmpdir):
+        lf, _ = self._load(qapp, tmpdir)
+        assert lf.custom_columns == []
+        assert lf.annotation_display_field is None
+
+    def test_set_custom_columns_marks_unsaved_and_persists(self, qapp, tmpdir):
+        from sigvu.custom_columns import CustomColumnDef
+
+        lf, _ = self._load(qapp, tmpdir)
+        defs = [CustomColumnDef(name="SNR", json_path="metrics.snr_db")]
+        lf.set_custom_columns(defs)
+        assert lf.has_unsaved_changes
+        assert lf.annotation_display_field is None
+        lf.save()
+        # reload raw json to confirm namespaced field written
+        import json
+
+        meta = json.loads((lf.sigmf_meta_file_path).read_text())
+        assert json.loads(meta["global"]["sigvu:custom_columns"]) == [
+            {"name": "SNR", "json_path": "metrics.snr_db"}
+        ]
+        assert {"name": "sigvu", "version": "1.0", "optional": True} in meta["global"][
+            "core:extensions"
+        ]
+        # and a fresh load recovers it
+        from sigvu.loaded_file_mgmt import LoadedFilesCollection
+        from sigvu.chunkwise_compute import CacheManager
+        from pathlib import Path
+
+        lf2 = LoadedFilesCollection(
+            cache_manager=CacheManager(base_path=Path(tmpdir) / "cache2")
+        ).load_file(lf.sigmf_meta_file_path)
+        assert lf2.custom_columns == defs
+
+    def test_set_display_field_persists(self, qapp, tmpdir):
+        lf, _ = self._load(qapp, tmpdir)
+        lf.set_annotation_display_field("metrics.snr_db")
+        lf.save()
+        from sigvu.loaded_file_mgmt import LoadedFilesCollection
+        from sigvu.chunkwise_compute import CacheManager
+        from pathlib import Path
+
+        lf2 = LoadedFilesCollection(
+            cache_manager=CacheManager(base_path=Path(tmpdir) / "cache3")
+        ).load_file(lf.sigmf_meta_file_path)
+        assert lf2.annotation_display_field == "metrics.snr_db"
+
+    def test_bad_json_in_file_degrades_to_empty(self, qapp, tmpdir):
+        import json
+
+        lf, _ = self._load(qapp, tmpdir)
+        lf._sigmf_file.set_global_field("sigvu:custom_columns", "{{ not json")
+        # re-parse via the same accessor used at load time
+        lf._custom_columns = lf._parse_custom_columns_from_meta()
+        assert lf._custom_columns == []
+
+    def test_get_display_text_falls_back_to_label(self, qapp, tmpdir):
+        lf, _ = self._load(qapp, tmpdir)
+        ann = list(lf.get_annotations_dict().values())[0]
+        assert ann.get_display_text(None) == "a"
+        assert ann.get_display_text("metrics.snr_db") == "12.5"
+        assert ann.get_display_text("nope.missing") == "a"

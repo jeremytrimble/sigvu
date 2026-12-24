@@ -1,11 +1,18 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
 import typing
 from pathlib import Path
 import enum
 import numpy as np
 import sigmf
+from .custom_columns import (
+    CustomColumnDef,
+    decode_columns,
+    encode_columns,
+    resolve_json_path,
+)
 from .sigmf_util import (
     get_annotation_time_bound_relative_to_current_capture,
     SigmfDataType,
@@ -37,6 +44,10 @@ rnd = random.Random(42)
 FileID = str
 CaptureID = str
 AnnotationID = str
+
+SIGVU_CUSTOM_COLUMNS_KEY = "sigvu:custom_columns"
+SIGVU_DISPLAY_FIELD_KEY = "sigvu:display_field"
+SIGVU_EXTENSION = {"name": "sigvu", "version": "1.0", "optional": True}
 
 
 class MalformedSigMFFile(ValueError):
@@ -121,6 +132,10 @@ class LoadedFilesCollection:
             typing.Callable[[FileID, bool], None] | None
         ) = None
 
+        self._sigvu_view_config_changed_cb: typing.Callable[[FileID], None] | None = (
+            None
+        )
+
         self._cache_manager = cache_manager
 
     def set_file_saved_status_changed(
@@ -137,6 +152,9 @@ class LoadedFilesCollection:
         self, cb: typing.Callable[[AnnotationID, LoadedDictAction], None]
     ) -> None:
         self._annotation_changed_cb = cb
+
+    def set_sigvu_view_config_changed_callback(self, cb) -> None:
+        self._sigvu_view_config_changed_cb = cb
 
     def load_file(self, file_path: Path) -> LoadedFile | None:
         sigmf_files = resolve_sigmf_filename(file_path)
@@ -177,6 +195,10 @@ class LoadedFilesCollection:
     def _on_loaded_file_changed(self, fileid: FileID, is_saved: bool) -> None:
         if self._file_saved_status_changed_cb is not None:
             self._file_saved_status_changed_cb(fileid, is_saved)
+
+    def _on_sigvu_view_config_changed(self, fileid: FileID) -> None:
+        if self._sigvu_view_config_changed_cb is not None:
+            self._sigvu_view_config_changed_cb(fileid)
 
     def close_file(self, fileid: FileID):
         if fileid in self._fileid_to_loadedfile:
@@ -378,6 +400,14 @@ class LoadedAnnotationDict(dict):
             return ""
         else:
             return str(label)
+
+    def get_display_text(self, display_json_path: str | None) -> str:
+        """Text shown on the plot ROI: resolved custom field if set/available, else label."""
+        if display_json_path:
+            v = resolve_json_path(dict(self._underlying_dict), display_json_path)
+            if v is not None:
+                return str(v)
+        return self.label
 
     # Time-related getters and setters (methods since they require capture_id parameter)
     def get_start_time_sec(self, capture_id: CaptureID) -> float | None:
@@ -663,6 +693,14 @@ class LoadedFile:
 
         self._enforce_sigmf_metadata_invariants()
 
+        self._custom_columns: list[CustomColumnDef] = (
+            self._parse_custom_columns_from_meta()
+        )
+        raw_display = self._sigmf_file.get_global_field(SIGVU_DISPLAY_FIELD_KEY)
+        self._annotation_display_field: str | None = (
+            str(raw_display) if raw_display else None
+        )
+
         # "CCAs": Chunkwise Computed Arrays
         self._time_ccas: dict[
             TimeDomainComputationSpec, TimeDomainChunkwiseComputedArray
@@ -733,6 +771,50 @@ class LoadedFile:
                 capture[sigmf.SigMFFile.FREQUENCY_KEY] = (
                     0.0  # default to 0 Hz if missing
                 )
+
+    def _parse_custom_columns_from_meta(self) -> list[CustomColumnDef]:
+        raw = self._sigmf_file.get_global_field(SIGVU_CUSTOM_COLUMNS_KEY)
+        if isinstance(raw, str):
+            return decode_columns(raw)
+        if isinstance(raw, list):  # tolerate files written with a raw array
+            return decode_columns(json.dumps(raw))
+        return []
+
+    def _ensure_sigvu_extension_declared(self) -> None:
+        exts = self._sigmf_file.get_global_field("core:extensions") or []
+        if not any(isinstance(e, dict) and e.get("name") == "sigvu" for e in exts):
+            self._sigmf_file.set_global_field(
+                "core:extensions", exts + [SIGVU_EXTENSION]
+            )
+
+    @property
+    def custom_columns(self) -> list[CustomColumnDef]:
+        return list(self._custom_columns)
+
+    def set_custom_columns(self, defs: list[CustomColumnDef]) -> None:
+        self._custom_columns = list(defs)
+        if self._custom_columns or self._annotation_display_field is not None:
+            self._ensure_sigvu_extension_declared()
+        self._sigmf_file.set_global_field(
+            SIGVU_CUSTOM_COLUMNS_KEY, encode_columns(self._custom_columns)
+        )
+        self._set_state_to_unsaved()
+        self._parent_loaded_files._on_sigvu_view_config_changed(self.file_id)
+
+    @property
+    def annotation_display_field(self) -> str | None:
+        return self._annotation_display_field
+
+    def set_annotation_display_field(self, json_path: str | None) -> None:
+        self._annotation_display_field = json_path or None
+        if self._annotation_display_field is not None or self._custom_columns:
+            self._ensure_sigvu_extension_declared()
+        if self._annotation_display_field is not None:
+            self._sigmf_file.set_global_field(
+                SIGVU_DISPLAY_FIELD_KEY, self._annotation_display_field
+            )
+        self._set_state_to_unsaved()
+        self._parent_loaded_files._on_sigvu_view_config_changed(self.file_id)
 
     def _set_state_to_unsaved(self):
         previous_unsaved = self._has_unsaved_changes
