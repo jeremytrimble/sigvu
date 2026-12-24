@@ -86,6 +86,24 @@ class SignalGate:
             self._update_in_progress = False
 
 
+def compute_lock_scroll_target(
+    focus_time_sec: float, target_window: tuple[float, float]
+) -> tuple[float, float] | None:
+    """Return a new (lo, hi) window for the *target* view, preserving its width,
+    such that focus_time_sec is visible with a small margin. Return None if it is
+    already visible (nothing to move)."""
+    lo, hi = target_window
+    width = hi - lo
+    margin = 0.02 * width
+    if lo <= focus_time_sec <= hi:
+        return None
+    if focus_time_sec < lo:
+        new_lo = focus_time_sec - margin
+    else:
+        new_lo = focus_time_sec + margin - width
+    return (new_lo, new_lo + width)
+
+
 def make_numpy_array_readonly(arr: np.ndarray) -> np.ndarray:
     """
     Convert a numpy array to a read-only array.
@@ -138,6 +156,8 @@ class AppState(QObject):
         float, name="waterfall_view_seek_to_time_requested"
     )  # emitted with time in seconds
 
+    lock_times_changed = pyqtSignal(bool, name="lock_times_changed")
+
     # Maximum number of recent files to track
     MAX_RECENT_FILES = 10
 
@@ -176,6 +196,10 @@ class AppState(QObject):
         self._cursor_time_gate = SignalGate()
         self._time_interval_gate = SignalGate()
         self._frequency_interval_gate = SignalGate()
+
+        # Lock Times: default ON at every launch, deliberately NOT persisted.
+        self._lock_times_enabled: bool = True
+        self._lock_gate = SignalGate()
 
         self._cache_manager = CacheManager.get_default_cache_manager()
 
@@ -238,6 +262,16 @@ class AppState(QObject):
             self._cursor_time = t_sec
             with self._cursor_time_gate.updating():
                 self.cursor_time_changed.emit(self._cursor_time)
+
+    def get_lock_times(self) -> bool:
+        return self._lock_times_enabled
+
+    def set_lock_times(self, enabled: bool) -> None:
+        if self._lock_times_enabled == enabled:
+            return
+        self._lock_times_enabled = enabled
+        with self._lock_gate.updating():
+            self.lock_times_changed.emit(enabled)
 
     def set_selected_capture(self, capture_id: CaptureID):
         old_capture_id = self._selected_capture
