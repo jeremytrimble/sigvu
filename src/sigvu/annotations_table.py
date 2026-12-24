@@ -548,6 +548,10 @@ class AnnotationsTable(QWidget):
         header = self.table.horizontalHeader()
         header.sectionClicked.connect(self._on_header_clicked)
 
+        header = self.table.horizontalHeader()
+        header.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        header.customContextMenuRequested.connect(self._on_header_context_menu)
+
         self.model.layoutChanged.connect(self.table.resizeColumnsToContents)
 
         self.table.selectionModel().selectionChanged.connect(self._on_selection_changed)
@@ -660,6 +664,94 @@ class AnnotationsTable(QWidget):
         proxy_index = self.proxy_model.mapFromSource(source_index)
         if proxy_index.isValid():
             self.table.scrollTo(proxy_index, QAbstractItemView.ScrollHint.PositionAtTop)
+
+    # ----- header (column) context menu -----------------------------------
+    def _current_loaded_file(self):
+        app_state = self._get_app_state()
+        capture = app_state._loaded_files.get_capture_from_id(
+            app_state._selected_capture
+        )
+        return capture.parent_loadedfile if capture else None
+
+    def _on_header_context_menu(self, position):
+        from PyQt6.QtWidgets import QMenu
+
+        from .custom_column_dialogs import (
+            AddCustomColumnDialog,
+            ColumnFilterDialog,
+            load_recent_columns,
+        )
+
+        header = self.table.horizontalHeader()
+        logical_col = header.logicalIndexAt(position)
+        base_count = self.model.num_base_columns
+        menu = QMenu(self)
+        add_action = menu.addAction("Add Custom Column…")
+        remove_action = None
+        filter_action = None
+        display_action = None
+        if logical_col >= base_count:
+            idx = logical_col - base_count
+            custom = self.model.custom_columns()
+            remove_action = menu.addAction(f"Remove Column “{custom[idx].name}”")
+            display_action = menu.addAction("Use as Annotation Display Text")
+            filter_action = menu.addAction("Filter…")
+            menu.addSeparator()
+            recent_menu = menu.addMenu("Recent Columns")
+            for defn in load_recent_columns():
+                a = recent_menu.addAction(f"{defn.name}  ({defn.json_path})")
+                a.setData(("recent", defn))
+        elif logical_col > 0:
+            filter_action = menu.addAction("Filter…")
+
+        action = menu.exec_(header.mapToGlobal(position))
+        if action is None:
+            return
+        loaded_file = self._current_loaded_file()
+        if loaded_file is None:
+            return
+        if action == add_action:
+            dlg = AddCustomColumnDialog(self)
+            if dlg.exec() and dlg.result_def is not None:
+                loaded_file.set_custom_columns(
+                    self.model.custom_columns() + [dlg.result_def]
+                )
+        elif (
+            getattr(action.data(), "__class__", None) is tuple
+            and action.data()[0] == "recent"
+        ):
+            loaded_file.set_custom_columns(
+                self.model.custom_columns() + [action.data()[1]]
+            )
+        elif remove_action is not None and action == remove_action:
+            defs = self.model.custom_columns()
+            del defs[logical_col - base_count]
+            loaded_file.set_custom_columns(defs)
+        elif display_action is not None and action == display_action:
+            loaded_file.set_annotation_display_field(
+                self.model.custom_columns()[logical_col - base_count].json_path
+            )
+        elif filter_action is not None and action == filter_action:
+            self._open_filter_dialog(logical_col)
+
+    def _open_filter_dialog(self, col: int):
+        from .custom_column_dialogs import ColumnFilterDialog
+
+        src = self.model
+        samples = [
+            src.data(src.index(r, col), Qt.ItemDataRole.UserRole)
+            for r in range(src.rowCount(None))
+        ]
+        dlg = ColumnFilterDialog(
+            src.headerData(col, Qt.Orientation.Horizontal, Qt.ItemDataRole.DisplayRole)
+            or "",
+            samples,
+            self,
+        )
+        if dlg.exec():
+            # result_filter is None after "Clear Filter" (Rev 2.5) -> pops the filter;
+            # otherwise a range/values filter is applied to this column.
+            self.proxy_model.set_column_filter(col, dlg.result_filter)
 
     def _on_header_clicked(self, logical_index):
         """Handle header clicks to toggle sort order or visibility."""

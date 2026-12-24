@@ -76,3 +76,17 @@ def test_filter_range_and_values_on_custom_columns(qapp, tmpdir):
         10, ColumnFilter(kind="values", values={"AM"}, exclude=True)
     )
     assert proxy.rowCount() == 2  # hides the AM row, keeps rows with missing mode
+
+
+def test_recent_column_added_via_loaded_file_update(qapp, tmpdir):
+    from sigvu.custom_column_dialogs import save_recent_column, load_recent_columns
+
+    model = _model(qapp, tmpdir, DEFS)
+    save_recent_column(CustomColumnDef(name="Extra", json_path="metrics.extra"))
+    lf = qapp.app_state._loaded_files.loaded_file_dict[
+        list(qapp.app_state._loaded_files.loaded_file_dict)[0]
+    ]
+    lf.set_custom_columns(model.custom_columns() + load_recent_columns()[:1])
+    # sigvu_view_config_changed reflowed the model (connected in AnnotationsTable.__init__
+    # is NOT exercised here; assert on the source of truth instead):
+    assert lf.custom_columns[-1].name == "Extra"

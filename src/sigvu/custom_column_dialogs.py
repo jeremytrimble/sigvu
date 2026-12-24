@@ -1,0 +1,182 @@
+"""Dialogs for adding custom columns and per-column filtering (annotations table)."""
+
+from PyQt6.QtCore import QSettings, Qt
+from PyQt6.QtWidgets import (
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMessageBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+from .custom_columns import (
+    ColumnFilter,
+    CustomColumnDef,
+    decode_columns,
+    encode_columns,
+)
+from .ui_constants import SETTINGS_ORGANIZATION, SETTINGS_APPLICATION
+
+RECENT_KEY = "recentCustomColumns"
+MAX_RECENT = 10
+
+
+def load_recent_columns() -> list[CustomColumnDef]:
+    settings = QSettings(SETTINGS_ORGANIZATION, SETTINGS_APPLICATION)
+    return decode_columns(settings.value(RECENT_KEY, "", type=str))
+
+
+def save_recent_column(defn: CustomColumnDef) -> None:
+    recents = [c for c in load_recent_columns() if c != defn]
+    recents.insert(0, defn)
+    settings = QSettings(SETTINGS_ORGANIZATION, SETTINGS_APPLICATION)
+    settings.setValue(RECENT_KEY, encode_columns(recents[:MAX_RECENT]))
+
+
+class AddCustomColumnDialog(QDialog):
+    """Prompt for a column header name and a json path; offer recent presets."""
+
+    def __init__(self, parent=None, name: str = "", json_path: str = ""):
+        super().__init__(parent)
+        self.setWindowTitle("Add Custom Column")
+        self.result_def: CustomColumnDef | None = None
+        layout = QVBoxLayout(self)
+        recents = load_recent_columns()
+        if recents:
+            layout.addWidget(QLabel("Recent columns (click to fill):"))
+            from PyQt6.QtWidgets import QPushButton
+
+            row = QHBoxLayout()
+            for defn in recents[:5]:
+                btn = QPushButton(f"{defn.name}")
+                btn.clicked.connect(
+                    lambda checked, d=defn: (
+                        self.name_edit.setText(d.name),
+                        self.path_edit.setText(d.json_path),
+                    )
+                )
+                row.addWidget(btn)
+            layout.addLayout(row)
+        form = QFormLayout()
+        self.name_edit = QLineEdit(name)
+        self.name_edit.setPlaceholderText("Column header, e.g. SNR")
+        self.path_edit = QLineEdit(json_path)
+        self.path_edit.setPlaceholderText("JSON path, e.g. metrics.snr_db or tx.mode")
+        form.addRow("Display name:", self.name_edit)
+        form.addRow("JSON path:", self.path_edit)
+        layout.addLayout(form)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(self._on_accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+        self.name_edit.setFocus()
+
+    def _on_accept(self):
+        name = self.name_edit.text().strip()
+        path = self.path_edit.text().strip()
+        if not name or not path:
+            self.name_edit.setStyleSheet("border: 2px solid red;" if not name else "")
+            self.path_edit.setStyleSheet("" if name else "border: 2px solid red;")
+            self.result_def = None
+            return
+        self.result_def = CustomColumnDef(name=name, json_path=path)
+        save_recent_column(self.result_def)
+        self.accept()
+
+
+class ColumnFilterDialog(QDialog):
+    """Numeric columns -> min/max; nominal columns -> include/omit checkbox list."""
+
+    def __init__(self, column_name: str, value_samples: list, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(f"Filter “{column_name}”")
+        self.result_filter: ColumnFilter | None = None
+        numeric_vals = [
+            v
+            for v in value_samples
+            if isinstance(v, (int, float)) and not isinstance(v, bool)
+        ]
+        self.is_numeric = len(numeric_vals) > 0 and all(
+            v is None or isinstance(v, (int, float, bool)) for v in value_samples
+        )
+        layout = QVBoxLayout(self)
+        if self.is_numeric:
+            row = QHBoxLayout()
+            self.min_edit = QLineEdit()
+            self.max_edit = QLineEdit()
+            lo, hi = (
+                min(float(v) for v in numeric_vals),
+                max(float(v) for v in numeric_vals),
+            )
+            self.min_edit.setPlaceholderText(f"min (data min: {lo:g})")
+            self.max_edit.setPlaceholderText(f"max (data max: {hi:g})")
+            row.addWidget(QLabel("Min:"))
+            row.addWidget(self.min_edit)
+            row.addWidget(QLabel("Max:"))
+            row.addWidget(self.max_edit)
+            layout.addLayout(row)
+            self.value_list = None
+        else:
+            self.min_edit = self.max_edit = None
+            self.value_list = QListWidget()
+            distinct = sorted({str(v) for v in value_samples if v is not None})
+            for text in distinct:
+                item = QListWidgetItem(text)
+                item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                item.setCheckState(Qt.CheckState.Checked)
+                self.value_list.addItem(item)
+            layout.addWidget(self.value_list)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok
+            | QDialogButtonBox.StandardButton.Cancel
+            | QDialogButtonBox.StandardButton.RestoreDefaults
+        )
+        buttons.button(QDialogButtonBox.StandardButton.RestoreDefaults).setText(
+            "Clear Filter"
+        )
+        buttons.accepted.connect(self._on_accept)
+        buttons.rejected.connect(self.reject)
+        # (Rev 2.5) Clear Filter must actually clear: set result_filter None AND accept,
+        # so _open_filter_dialog calls proxy.set_column_filter(col, None) -> pops the filter.
+        buttons.button(QDialogButtonBox.StandardButton.RestoreDefaults).clicked.connect(
+            self._on_clear_filter
+        )
+        layout.addWidget(buttons)
+
+    def _on_clear_filter(self):
+        """Clear this column's filter: accept with result_filter=None (proxy pops it)."""
+        self.result_filter = None
+        self.accept()
+
+    def _on_accept(self):
+        if self.is_numeric:
+            lo = self.min_edit.text().strip()
+            hi = self.max_edit.text().strip()
+            try:
+                lo_f = float(lo) if lo else None
+                hi_f = float(hi) if hi else None
+            except ValueError:
+                QMessageBox.warning(self, "Filter", "Min/Max must be numeric.")
+                return
+            if lo_f is not None and hi_f is not None and lo_f > hi_f:
+                QMessageBox.warning(self, "Filter", "Min must be <= Max.")
+                return
+            self.result_filter = ColumnFilter(kind="range", min=lo_f, max=hi_f)
+        else:
+            checked = {
+                self.value_list.item(i).text()
+                for i in range(self.value_list.count())
+                if self.value_list.item(i).checkState() == Qt.CheckState.Checked
+            }
+            self.result_filter = ColumnFilter(
+                kind="values", values=checked, exclude=False
+            )
+        self.accept()
