@@ -90,3 +90,57 @@ def test_recent_column_added_via_loaded_file_update(qapp, tmpdir):
     # sigvu_view_config_changed reflowed the model (connected in AnnotationsTable.__init__
     # is NOT exercised here; assert on the source of truth instead):
     assert lf.custom_columns[-1].name == "Extra"
+
+
+def _table_with_defs(qapp, tmpdir, defs=None):
+    """Load a capture, select it, build an AnnotationsTable; optionally add
+    custom columns through the LoadedFile (the real user path — reflows the
+    table model via sigvu_view_config_changed)."""
+    from sigvu.annotations_table import AnnotationsTable
+
+    lf, capture_id = load_capture(qapp, tmpdir, ANNOTS)
+    # conftest.load_capture swaps in a fresh LoadedFilesCollection without
+    # re-wiring the view-config callback (AppState.__init__ does this in the
+    # real app, app_state.py:216); without it the reflow never reaches the
+    # table model.
+    lf._parent_loaded_files.set_sigvu_view_config_changed_callback(
+        qapp.app_state._on_sigvu_view_config_changed
+    )
+    qapp.app_state.set_selected_capture(capture_id)
+    table = AnnotationsTable()
+    if defs:
+        lf.set_custom_columns(list(defs))
+        assert [c.name for c in table.model.custom_columns()] == [c.name for c in defs]
+    return table, lf
+
+
+def test_display_text_action_checkable_and_checked_state(qapp, tmpdir):
+    table, lf = _table_with_defs(qapp, tmpdir, DEFS)
+    lf.set_annotation_display_field("metrics.snr_db")
+    # Column 9 == "SNR" custom column == the active display field.
+    _, actions = table._build_header_menu(9, lf)
+    disp = actions["display"]
+    assert disp.isCheckable()
+    assert disp.isChecked() is True
+    assert disp.data() == ("display", "metrics.snr_db", True)
+    # Column 10 == "Mode": not the display field.
+    _, actions2 = table._build_header_menu(10, lf)
+    assert actions2["display"].isChecked() is False
+    assert actions2["display"].data() == ("display", "tx.mode", False)
+
+
+def test_display_text_toggle_data_drives_reset(qapp, tmpdir):
+    # The click handler inverts the PRE-CLICK checked state carried in the
+    # action data: checked -> None (back to label), unchecked -> the path.
+    table, lf = _table_with_defs(qapp, tmpdir, DEFS)
+    lf.set_annotation_display_field("metrics.snr_db")
+    _, actions = table._build_header_menu(9, lf)
+    _, path, was = actions["display"].data()
+    lf.set_annotation_display_field(None if was else path)
+    assert lf.annotation_display_field is None
+    # Re-opening the menu now shows it unchecked; clicking sets it again.
+    _, actions = table._build_header_menu(9, lf)
+    _, path, was = actions["display"].data()
+    assert was is False
+    lf.set_annotation_display_field(None if was else path)
+    assert lf.annotation_display_field == "metrics.snr_db"

@@ -673,44 +673,60 @@ class AnnotationsTable(QWidget):
         )
         return capture.parent_loadedfile if capture else None
 
-    def _on_header_context_menu(self, position):
+    def _build_header_menu(self, logical_col: int, loaded_file):
+        """Build the header context menu (pure construction, no exec).
+
+        Returns (menu, actions). ``display_action`` is checkable: checked ==
+        this column is the current annotation display-text source; clicking
+        the checked one toggles back to the annotation label. The PRE-CLICK
+        checked state rides in the action data so the handler can invert it
+        (QMenu mutates isChecked on click, so never re-read it after exec_).
+        """
         from PyQt6.QtWidgets import QMenu
 
-        from .custom_column_dialogs import (
-            AddCustomColumnDialog,
-            ColumnFilterDialog,
-            load_recent_columns,
-        )
+        from .custom_column_dialogs import load_recent_columns
 
-        header = self.table.horizontalHeader()
-        logical_col = header.logicalIndexAt(position)
         base_count = self.model.num_base_columns
         menu = QMenu(self)
-        add_action = menu.addAction("Add Custom Column…")
-        remove_action = None
-        filter_action = None
-        display_action = None
+        actions: dict[str, object] = {}
+        actions["add"] = menu.addAction("Add Custom Column…")
         if logical_col >= base_count:
             idx = logical_col - base_count
             custom = self.model.custom_columns()
-            remove_action = menu.addAction(f"Remove Column “{custom[idx].name}”")
+            actions["remove"] = menu.addAction(f"Remove Column “{custom[idx].name}”")
             display_action = menu.addAction("Use as Annotation Display Text")
-            filter_action = menu.addAction("Filter…")
+            display_action.setCheckable(True)
+            json_path = custom[idx].json_path
+            was_checked = loaded_file.annotation_display_field == json_path
+            display_action.setChecked(was_checked)
+            display_action.setData(("display", json_path, was_checked))
+            actions["display"] = display_action
+            actions["filter"] = menu.addAction("Filter…")
             menu.addSeparator()
             recent_menu = menu.addMenu("Recent Columns")
             for defn in load_recent_columns():
                 a = recent_menu.addAction(f"{defn.name}  ({defn.json_path})")
                 a.setData(("recent", defn))
+            actions["recent_menu"] = recent_menu
         elif logical_col > 0:
-            filter_action = menu.addAction("Filter…")
+            actions["filter"] = menu.addAction("Filter…")
+        return menu, actions
 
+    def _on_header_context_menu(self, position):
+        from .custom_column_dialogs import AddCustomColumnDialog
+
+        header = self.table.horizontalHeader()
+        logical_col = header.logicalIndexAt(position)
+        loaded_file = self._current_loaded_file()
+        if loaded_file is None:
+            # No file loaded: nothing this menu could act on; show nothing
+            # (previously the menu appeared but every action was inert).
+            return
+        menu, actions = self._build_header_menu(logical_col, loaded_file)
         action = menu.exec_(header.mapToGlobal(position))
         if action is None:
             return
-        loaded_file = self._current_loaded_file()
-        if loaded_file is None:
-            return
-        if action == add_action:
+        if action == actions["add"]:
             dlg = AddCustomColumnDialog(self)
             if dlg.exec() and dlg.result_def is not None:
                 loaded_file.set_custom_columns(
@@ -723,15 +739,14 @@ class AnnotationsTable(QWidget):
             loaded_file.set_custom_columns(
                 self.model.custom_columns() + [action.data()[1]]
             )
-        elif remove_action is not None and action == remove_action:
+        elif action is actions.get("remove"):
             defs = self.model.custom_columns()
-            del defs[logical_col - base_count]
+            del defs[logical_col - self.model.num_base_columns]
             loaded_file.set_custom_columns(defs)
-        elif display_action is not None and action == display_action:
-            loaded_file.set_annotation_display_field(
-                self.model.custom_columns()[logical_col - base_count].json_path
-            )
-        elif filter_action is not None and action == filter_action:
+        elif action is actions.get("display"):
+            _, json_path, was_checked = action.data()
+            loaded_file.set_annotation_display_field(None if was_checked else json_path)
+        elif action is actions.get("filter"):
             self._open_filter_dialog(logical_col)
 
     def _open_filter_dialog(self, col: int):
