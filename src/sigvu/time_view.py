@@ -25,6 +25,7 @@ INITIAL_TIME_POINTS_TO_DISPLAY = 100_000
 
 class TimeView(QWidget):
     time_view_decimation_changed = pyqtSignal(int, name="time_view_decimation_changed")
+    time_window_changed = pyqtSignal(float, float, name="time_window_changed")
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -99,6 +100,7 @@ class TimeView(QWidget):
         self._connect_app_signals()
 
         self._current_decimation_M: int = 1
+        self._last_emitted_time_window: tuple[float, float] | None = None
         self.time_view_decimation_changed.emit(self._current_decimation_M)
 
     def _get_app_state(self) -> AppState:
@@ -220,6 +222,13 @@ class TimeView(QWidget):
 
         # TODO: enforce maximum zoom-out here?
 
+        # Notify Lock-Times arbiter when the time window actually moved
+        window = (x_min_sec, x_max_sec)
+        last = self._last_emitted_time_window
+        if last is None or abs(window[0] - last[0]) + abs(window[1] - last[1]) > 1e-9:
+            self._last_emitted_time_window = window
+            self.time_window_changed.emit(*window)
+
         self._update_displayed_data(x_min_sec, x_max_sec)
 
     def _on_scene_mouse_moved(self, pos: QPointF):
@@ -298,6 +307,15 @@ class TimeView(QWidget):
         new_x_max = time_sec + half_width
 
         self._time_plot.setXRange(new_x_min, new_x_max, padding=0)
+
+    def ensure_time_visible(self, time_sec: float) -> None:
+        """Minimal scroll (zoom-preserving) so *time_sec* is inside the view."""
+        from .app_state import compute_lock_scroll_target
+
+        x_range, _ = self._time_plot.viewRange()
+        new_window = compute_lock_scroll_target(time_sec, (x_range[0], x_range[1]))
+        if new_window is not None:
+            self._time_plot.setXRange(*new_window, padding=0)
 
     def _update_displayed_data(self, x_min_sec: float, x_max_sec: float):
         if self._selected_capture_id is None:

@@ -38,6 +38,8 @@ INITIAL_FRAMES_TO_DISPLAY = 1_000
 
 
 class WaterfallView(QWidget):
+    time_window_changed = pyqtSignal(float, float, name="time_window_changed")
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
@@ -122,6 +124,8 @@ class WaterfallView(QWidget):
         )
 
         self._current_capture_id: CaptureID | None = None
+
+        self._last_emitted_time_window: tuple[float, float] | None = None
 
         self._connect_app_signals()
 
@@ -219,6 +223,13 @@ class WaterfallView(QWidget):
 
         # TODO: enforce maximum zoom-out here?
 
+        # Notify Lock-Times arbiter when the time window actually moved
+        window = (y_min_sec, y_max_sec)
+        last = self._last_emitted_time_window
+        if last is None or abs(window[0] - last[0]) + abs(window[1] - last[1]) > 1e-9:
+            self._last_emitted_time_window = window
+            self.time_window_changed.emit(*window)
+
         self._update_displayed_data(y_min_sec, y_max_sec)
 
     def _on_fft_config_changed(self, fft_config: FrequencyDomainComputationSpec):
@@ -272,6 +283,14 @@ class WaterfallView(QWidget):
         new_y_max = time_sec + half_height
 
         self._waterfall.setYRange(new_y_min, new_y_max, padding=0)
+
+    def ensure_time_visible(self, time_sec: float) -> None:
+        from .app_state import compute_lock_scroll_target
+
+        _, y_range = self._waterfall.viewRange()
+        new_window = compute_lock_scroll_target(time_sec, (y_range[0], y_range[1]))
+        if new_window is not None:
+            self._waterfall.setYRange(*new_window, padding=0)
 
     def _on_scene_mouse_moved(self, pos: QPointF):
         if self._waterfall.sceneBoundingRect().contains(pos):
