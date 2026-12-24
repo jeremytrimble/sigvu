@@ -702,14 +702,16 @@ class AnnotationsTable(QWidget):
             display_action.setData(("display", json_path, was_checked))
             actions["display"] = display_action
             actions["filter"] = menu.addAction("Filter…")
-            menu.addSeparator()
-            recent_menu = menu.addMenu("Recent Columns")
-            for defn in load_recent_columns():
+        elif logical_col > 0:
+            actions["filter"] = menu.addAction("Filter…")
+        menu.addSeparator()
+        recents = load_recent_columns()
+        if recents:
+            recent_menu = menu.addMenu("Recent Custom Columns")
+            for defn in recents:
                 a = recent_menu.addAction(f"{defn.name}  ({defn.json_path})")
                 a.setData(("recent", defn))
             actions["recent_menu"] = recent_menu
-        elif logical_col > 0:
-            actions["filter"] = menu.addAction("Filter…")
         return menu, actions
 
     def _on_header_context_menu(self, position):

@@ -144,3 +144,43 @@ def test_display_text_toggle_data_drives_reset(qapp, tmpdir):
     assert was is False
     lf.set_annotation_display_field(None if was else path)
     assert lf.annotation_display_field == "metrics.snr_db"
+
+
+def test_recent_menu_on_base_column_and_renamed(qapp, tmpdir):
+    from PyQt6.QtCore import QSettings
+
+    from sigvu.custom_column_dialogs import save_recent_column
+    from sigvu.ui_constants import SETTINGS_ORGANIZATION, SETTINGS_APPLICATION
+
+    settings = QSettings(SETTINGS_ORGANIZATION, SETTINGS_APPLICATION)
+    settings.remove("recentCustomColumns")
+    try:
+        save_recent_column(CustomColumnDef(name="SNR", json_path="metrics.snr_db"))
+        table, lf = _table_with_defs(qapp, tmpdir)  # NO custom columns yet
+        # Column 3 is the base "Label" column.
+        menu, actions = table._build_header_menu(3, lf)
+        texts = [a.text() for a in menu.actions()]
+        assert "Add Custom Column…" in texts
+        assert "Filter…" in texts
+        assert "Recent Custom Columns" in texts  # visible BEFORE any custom column
+        assert "Recent Columns" not in texts  # old title gone
+        recent = next(a for a in menu.actions() if a.text() == "Recent Custom Columns")
+        titles = [x.text() for x in recent.menu().actions()]
+        assert any("SNR" in t and "metrics.snr_db" in t for t in titles)
+    finally:
+        settings.remove("recentCustomColumns")
+
+
+def test_no_recent_submenu_when_empty(qapp, tmpdir):
+    from PyQt6.QtCore import QSettings
+
+    from sigvu.ui_constants import SETTINGS_ORGANIZATION, SETTINGS_APPLICATION
+
+    settings = QSettings(SETTINGS_ORGANIZATION, SETTINGS_APPLICATION)
+    settings.remove("recentCustomColumns")
+    try:
+        table, lf = _table_with_defs(qapp, tmpdir, DEFS)  # custom cols exist
+        _, actions = table._build_header_menu(9, lf)
+        assert "recent_menu" not in actions  # empty recents -> no submenu at all
+    finally:
+        settings.remove("recentCustomColumns")
