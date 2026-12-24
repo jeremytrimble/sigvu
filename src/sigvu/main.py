@@ -116,6 +116,16 @@ class MainWindow(QMainWindow):
         self._statusbar = self.statusBar()
         self._statusbar.showMessage("Ready")  # Initial message in the status bar
 
+        # Time-lock status indicator: clickable clock+hasp glyph (right end
+        # of the status bar). Single source of truth is AppState; the View
+        # menu checkable action and this button sync via lock_times_changed.
+        from .lock_times_indicator import LockTimesIndicator
+
+        self.lock_times_indicator = LockTimesIndicator(
+            QApplication.instance().app_state, self
+        )
+        self._statusbar.addPermanentWidget(self.lock_times_indicator)
+
         self._connect_app_signals()
 
         self.time_view.time_view_decimation_changed.connect(
