@@ -74,9 +74,25 @@ class AnnotationROIManager(Generic[ROIType]):
         app_state.selected_annotation_changed.connect(
             self._on_selected_annotation_changed
         )
+        app_state.sigvu_view_config_changed.connect(self.refresh_labels)
 
     def _get_app_state(self) -> AppState:
         return QApplication.instance().app_state
+
+    def _current_display_field(self) -> str | None:
+        if self._current_capture_id is None:
+            return None
+        capture = self._get_app_state().get_capture_by_id(self._current_capture_id)
+        if capture is None:
+            return None
+        return capture.parent_loadedfile.annotation_display_field
+
+    def refresh_labels(self) -> None:
+        """Re-resolve label text for all ROIs (display field changed)."""
+        for annotation_id in list(self._annotation_rois.keys()):
+            self._create_or_update_annotation_roi_for_annotation_id(
+                annotation_id, LoadedDictAction.MODIFIED
+            )
 
     def clear_annotation_rois(self):
         """Remove all annotation ROIs from the view."""
@@ -279,9 +295,12 @@ class AnnotationROIManager(Generic[ROIType]):
             aroi.pos_and_size_or_region = region
 
         if ad.visible:
+            display_text = ad.get_display_text(self._current_display_field())
             if not aroi.added_to_plot:
                 if aroi.roi is None:
-                    aroi.roi = self._build_roi(aroi.pos_and_size_or_region, ad.label)
+                    aroi.roi = self._build_roi(
+                        aroi.pos_and_size_or_region, display_text
+                    )
                     if self._roi_dimensions == ROIDimensions.TIME_AND_FREQUENCY:
                         aroi.roi.sigRegionChanged.connect(
                             lambda: self._on_rect_roi_changed(annotation_id)
@@ -303,7 +322,7 @@ class AnnotationROIManager(Generic[ROIType]):
             else:
                 region = aroi.pos_and_size_or_region
                 aroi.roi.setRegion(region)
-            aroi.roi.setLabel(ad.label)
+            aroi.roi.setLabel(display_text)
         elif not ad.visible and aroi.added_to_plot:
             self._plot_widget.removeItem(aroi.roi)
             aroi.added_to_plot = False

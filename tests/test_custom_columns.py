@@ -138,3 +138,37 @@ class TestFilePersistence:
         assert ann.get_display_text(None) == "a"
         assert ann.get_display_text("metrics.snr_db") == "12.5"
         assert ann.get_display_text("nope.missing") == "a"
+
+
+class TestROIManagerDisplayField:
+    def test_manager_uses_display_field(self, qapp, tmpdir):
+        from sigvu.annotation_roi_manager import (
+            AnnotationROIManager,
+            ROIDimensions,
+        )
+        import pyqtgraph as pg
+        from conftest import load_capture  # tests/ has no __init__.py (Rev 2.4)
+
+        lf, capture_id = load_capture(
+            qapp,
+            tmpdir,
+            [
+                {
+                    "start_index": 0,
+                    "length": 100_000,
+                    "core:label": "human",
+                    "modulation": {"type": "QPSK"},
+                }
+            ],
+        )
+        qapp.app_state.selected_capture_changed.emit(capture_id)
+        mgr = AnnotationROIManager(
+            plot_widget=pg.PlotWidget(), roi_dimensions=ROIDimensions.TIME_AND_FREQUENCY
+        )
+        mgr.set_current_capture(capture_id)
+        ann = list(lf.get_annotations_dict().values())[0]
+        roi = mgr._annotation_rois[ann.annotation_id].roi
+        assert roi.label_text == "human"
+        lf.set_annotation_display_field("modulation.type")
+        mgr.refresh_labels()
+        assert roi.label_text == "QPSK"
