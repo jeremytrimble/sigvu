@@ -70,6 +70,8 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
 
+        self._lock_sync_in_progress = False
+
         # Get version info and set window title
         version_info = get_version_info()
         self.setWindowTitle(f"SigVU v{version_info.version}")
@@ -267,6 +269,32 @@ class MainWindow(QMainWindow):
         app_state.selected_capture_changed.connect(
             self._update_captures_and_annotation_dock_titles
         )
+
+        self.time_view.time_window_changed.connect(self._on_time_view_window_changed)
+        self.waterfall_view.time_window_changed.connect(
+            self._on_waterfall_window_changed
+        )
+
+    def _on_time_view_window_changed(self, t_lo: float, t_hi: float):
+        self._sync_time_windows(source="waterfall_target", t_lo=t_lo, t_hi=t_hi)
+
+    def _on_waterfall_window_changed(self, t_lo: float, t_hi: float):
+        self._sync_time_windows(source="time_target", t_lo=t_lo, t_hi=t_hi)
+
+    def _sync_time_windows(self, source: str, t_lo: float, t_hi: float) -> None:
+        """Lock Times: keep the other plot scrolled to the focused time (zoom-preserved)."""
+        app_state = QApplication.instance().app_state
+        if self._lock_sync_in_progress or not app_state.get_lock_times():
+            return
+        focus = app_state._cursor_time
+        if not (t_lo <= focus <= t_hi):
+            focus = (t_lo + t_hi) / 2.0
+        target = self.waterfall_view if source == "waterfall_target" else self.time_view
+        self._lock_sync_in_progress = True
+        try:
+            target.ensure_time_visible(focus)
+        finally:
+            self._lock_sync_in_progress = False
 
     def _update_annotations_dock_title(self, *args, **kwargs):
         app_state: AppState = QApplication.instance().app_state

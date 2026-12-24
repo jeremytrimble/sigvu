@@ -116,3 +116,50 @@ def test_waterfall_ensure_time_visible_keeps_zoom(qapp):
     _, yr = wf._waterfall.viewRange()
     assert yr[1] - yr[0] == pytest.approx(2.0)
     assert yr[0] < -5.0 < yr[1]
+
+
+def test_main_window_sync_moves_other_view_when_locked(qapp):
+    _make_app_with_state(qapp)
+    from PyQt6.QtCore import QSettings as _QS
+    from sigvu.main import MainWindow
+
+    app_state = qapp.app_state
+    settings = _QS(SETTINGS_ORGANIZATION, SETTINGS_APPLICATION)
+    settings.clear()
+    w = MainWindow()
+    try:
+        app_state.set_lock_times(True)
+        app_state.set_cursor_time(50.0)  # focused time far outside both windows
+        w.time_view._time_plot.setXRange(
+            48.0, 52.0, padding=0
+        )  # source view contains it
+        _, yr = w.waterfall_view._waterfall.viewRange()
+        width = yr[1] - yr[0]
+        # waterfall was moved and kept its zoom width
+        assert yr[0] <= 50.0 <= yr[1]
+        _, yr2 = w.waterfall_view._waterfall.viewRange()
+        assert yr2[1] - yr2[0] == pytest.approx(width)
+    finally:
+        w.close()
+        settings.clear()
+
+
+def test_main_window_no_sync_when_unlocked(qapp):
+    _make_app_with_state(qapp)
+    from PyQt6.QtCore import QSettings as _QS
+    from sigvu.main import MainWindow
+
+    app_state = qapp.app_state
+    settings = _QS(SETTINGS_ORGANIZATION, SETTINGS_APPLICATION)
+    settings.clear()
+    w = MainWindow()
+    try:
+        app_state.set_lock_times(False)
+        app_state.set_cursor_time(50.0)
+        _, yr_before = w.waterfall_view._waterfall.viewRange()
+        w.time_view._time_plot.setXRange(48.0, 52.0, padding=0)
+        _, yr_after = w.waterfall_view._waterfall.viewRange()
+        assert yr_after == pytest.approx(yr_before)
+    finally:
+        w.close()
+        settings.clear()
