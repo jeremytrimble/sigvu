@@ -23,6 +23,7 @@ from .app_state import AppState
 
 from .ui_constants import INTERVAL_ROI_COLOR
 from .roi_select_viewboxes import RectSelectViewBox
+from .scrollable_plot import ScrollablePlotWidget
 
 from .labeled_rect_roi import LabeledRectROI
 from .annotation_roi_manager import AnnotationROIManager, ROIDimensions
@@ -46,8 +47,10 @@ class WaterfallView(QWidget):
         waterfall_layout = QHBoxLayout()
 
         # Waterfall plot
-        self._waterfall = pg.PlotWidget(
-            labels={"left": "Time [s]", "bottom": "Frequency [Hz]"}, viewBox=myvb
+        self._waterfall = ScrollablePlotWidget(
+            labels={"left": "Time [s]", "bottom": "Frequency [Hz]"},
+            viewBox=myvb,
+            scroll_axis="y",
         )
         self._waterfall.plotItem.getViewBox().invertY(True)
         self._imageitem = pg.ImageItem(axisOrder="row-major")

@@ -7,6 +7,7 @@ import sigmf
 from .app_state import AppState, CaptureID, AnnotationID
 from .loaded_file_mgmt import LoadedDictAction
 from .roi_select_viewboxes import IntervalSelectViewBox
+from .scrollable_plot import ScrollablePlotWidget
 from .ui_constants import INTERVAL_ROI_COLOR
 from .labeled_linear_region_item import LabeledLinearRegionItem
 from .annotation_roi_manager import AnnotationROIManager, ROIDimensions
@@ -32,8 +33,10 @@ class TimeView(QWidget):
 
         myvb = IntervalSelectViewBox()
 
-        self._time_plot = pg.PlotWidget(
-            labels={"left": "Amplitude", "bottom": "Time [seconds]"}, viewBox=myvb
+        self._time_plot = ScrollablePlotWidget(
+            labels={"left": "Amplitude", "bottom": "Time [seconds]"},
+            viewBox=myvb,
+            scroll_axis="x",
         )
         self._time_plot.setMouseEnabled(x=True, y=True)
         self._time_plot.setYRange(-1.1, 1.1)
