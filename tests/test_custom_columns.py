@@ -172,3 +172,44 @@ class TestROIManagerDisplayField:
         lf.set_annotation_display_field("modulation.type")
         mgr.refresh_labels()
         assert roi.label_text == "QPSK"
+
+
+class TestDisplayFieldReset:
+    def test_reset_removes_persisted_field(self, qapp, tmpdir):
+        import json
+
+        from pathlib import Path
+
+        from conftest import load_capture
+        from sigvu.chunkwise_compute import CacheManager
+        from sigvu.loaded_file_mgmt import LoadedFilesCollection
+
+        lf, _ = load_capture(
+            qapp,
+            tmpdir,
+            [
+                {
+                    "start_index": 0,
+                    "length": 100_000,
+                    "core:label": "a",
+                    "metrics": {"snr_db": 12.5},
+                }
+            ],
+        )
+        lf.set_annotation_display_field("metrics.snr_db")
+        lf.save()
+        meta_path = lf.sigmf_meta_file_path
+        with open(meta_path) as f:
+            assert json.load(f)["global"]["sigvu:display_field"] == "metrics.snr_db"
+
+        # Reset to label: in-memory clears AND the persisted key must go away,
+        # otherwise a save + reload resurrects the old display field.
+        lf.set_annotation_display_field(None)
+        lf.save()
+        with open(meta_path) as f:
+            assert "sigvu:display_field" not in json.load(f)["global"]
+
+        lf2 = LoadedFilesCollection(
+            cache_manager=CacheManager(base_path=Path(tmpdir) / "cache_reset")
+        ).load_file(meta_path)
+        assert lf2.annotation_display_field is None

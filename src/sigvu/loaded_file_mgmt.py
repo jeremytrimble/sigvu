@@ -813,6 +813,11 @@ class LoadedFile:
             self._sigmf_file.set_global_field(
                 SIGVU_DISPLAY_FIELD_KEY, self._annotation_display_field
             )
+        else:
+            # Reset-to-label must also drop the persisted key, otherwise a
+            # save + reload resurrects the old display field.
+            # get_global_info() returns the live global dict (sigmf public API).
+            self._sigmf_file.get_global_info().pop(SIGVU_DISPLAY_FIELD_KEY, None)
         self._set_state_to_unsaved()
         self._parent_loaded_files._on_sigvu_view_config_changed(self.file_id)
 
