@@ -188,6 +188,25 @@ class AnnotationsModel(QAbstractTableModel):
         else:
             return annotation_id, annotation_dict
 
+    def nearest_annotation_row_to_time(self, time_sec: float) -> int | None:
+        """Row index of the annotation whose start time is nearest time_sec.
+        Returns None if there are no annotations (or no row has a start time)."""
+        if self._current_capture_id is None or not self._annotation_id_list:
+            return None
+        best_row = None
+        best_dist = float("inf")
+        for row in range(len(self._annotation_id_list)):
+            _, ann = self._get_annotation_id_and_dict_for_row_idx(row)
+            if ann is None:
+                continue
+            t = ann.get_start_time_sec(self._current_capture_id)
+            if t is None:
+                continue
+            dist = abs(t - time_sec)
+            if dist < best_dist:
+                best_dist, best_row = dist, row
+        return best_row
+
     def data(self, index, role=None):
         row = index.row()
 
@@ -465,6 +484,8 @@ class AnnotationsTable(QWidget):
             self._on_annotation_selection_changed_externally
         )
 
+        app_state.cursor_time_changed.connect(self._on_cursor_time_changed_follow)
+
     def _get_app_state(self) -> AppState:
         return QApplication.instance().app_state
 
@@ -522,6 +543,24 @@ class AnnotationsTable(QWidget):
                     break
         finally:
             self._updating_selection = False
+
+    def _on_cursor_time_changed_follow(self, t_sec: float):
+        """When Lock Times is on, keep the annotation nearest the focused time at the top."""
+        app_state = self._get_app_state()
+        if not app_state.get_lock_times():
+            return
+        self.scroll_to_annotation_time(t_sec)
+
+    def scroll_to_annotation_time(self, time_sec: float) -> None:
+        from PyQt6.QtWidgets import QAbstractItemView
+
+        source_row = self.model.nearest_annotation_row_to_time(time_sec)
+        if source_row is None:
+            return
+        source_index = self.model.index(source_row, 0)
+        proxy_index = self.proxy_model.mapFromSource(source_index)
+        if proxy_index.isValid():
+            self.table.scrollTo(proxy_index, QAbstractItemView.ScrollHint.PositionAtTop)
 
     def _on_header_clicked(self, logical_index):
         """Handle header clicks to toggle sort order or visibility."""
