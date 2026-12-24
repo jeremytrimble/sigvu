@@ -17,6 +17,7 @@ from .loaded_file_mgmt import (
     CaptureID,
 )
 from .json_editor_dialog import JSONEditorDialog
+from .custom_columns import CustomColumnDef, ColumnFilter
 
 from .app_state import AppState
 import sigmf
@@ -60,11 +61,25 @@ class AnnotationsModel(QAbstractTableModel):
             8,  # Bandwidth
         }
         self._NUM_COLUMNS = len(self._column_names)
+        self._custom_columns: list[CustomColumnDef] = []
 
         # An ordered list of the current annotations referenced by this model.
         # (Note, this is not used to directly set the row order, as the
         # proxymodel does that.)
         self._annotation_id_list: list[AnnotationID] = []
+
+    def set_custom_columns(self, defs: list[CustomColumnDef]) -> None:
+        self.modelAboutToBeReset.emit()
+        self._custom_columns = list(defs)
+        self.resetInternalData()
+        self.modelReset.emit()
+
+    def custom_columns(self) -> list[CustomColumnDef]:
+        return list(self._custom_columns)
+
+    @property
+    def num_base_columns(self) -> int:
+        return len(self._column_names)
 
     def _get_app_state(self) -> AppState:
         return QApplication.instance().app_state
@@ -81,6 +96,7 @@ class AnnotationsModel(QAbstractTableModel):
         if capture := app_state._loaded_files.get_capture_from_id(capture_id):
             parent_file = capture.parent_loadedfile
             new_annotations_dict = parent_file.get_annotations_dict()
+            self._custom_columns = parent_file.custom_columns
 
             self.modelAboutToBeReset.emit()
             self._annotation_id_list = list(new_annotations_dict.keys())
@@ -154,11 +170,13 @@ class AnnotationsModel(QAbstractTableModel):
 
     def columnCount(self, index):
         # TODO: what is index for?
-        return self._NUM_COLUMNS
+        return self._NUM_COLUMNS + len(self._custom_columns)
 
     def headerData(self, section, orientation, role):
         if role == Qt.ItemDataRole.DisplayRole:
             if orientation == Qt.Orientation.Horizontal:
+                if section >= self._NUM_COLUMNS:
+                    return self._custom_columns[section - self._NUM_COLUMNS].name
                 return self._column_names[section]
 
     def flags(self, index):
@@ -219,7 +237,7 @@ class AnnotationsModel(QAbstractTableModel):
             row < 0
             or row >= len(self._annotation_id_list)
             or col < 0
-            or col >= self._NUM_COLUMNS
+            or col >= self.columnCount(None)
         ):
             return None
 
@@ -323,6 +341,23 @@ class AnnotationsModel(QAbstractTableModel):
             #    # More Info - return string
             #    return "TODO"
 
+        if col >= self._NUM_COLUMNS:
+            defn = self._custom_columns[col - self._NUM_COLUMNS]
+            v = defn.value_from_annotation(annotation) if annotation else None
+            if role == Qt.ItemDataRole.DisplayRole:
+                if v is None:
+                    return "--"
+                if isinstance(v, float):
+                    return f"{v:0.6g}"
+                if isinstance(v, (list, dict)):
+                    import json as _json
+
+                    return _json.dumps(v)
+                return str(v)
+            elif role == Qt.ItemDataRole.UserRole:
+                return v
+            return None
+
     def setData(self, index, value, role=Qt.ItemDataRole.EditRole):
         # Handle checkbox state changes
 
@@ -417,17 +452,59 @@ class AnnotationsModel(QAbstractTableModel):
 class AnnotationsSortFilterProxyModel(QSortFilterProxyModel):
     """Custom proxy model that prevents sorting on the Visible column."""
 
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._column_filters: dict[int, ColumnFilter] = {}
+
     def parent(self, item: QModelIndex):
         # return an empty QModelIndex since we have no parent model item
         # Note: without this, the app crashes when deleting annotations
         return QModelIndex()
+
+    def set_column_filter(self, col: int, filt: ColumnFilter | None) -> None:
+        if filt is None:
+            self._column_filters.pop(col, None)
+        else:
+            self._column_filters[col] = filt
+        self.invalidateFilter()
+
+    def clear_column_filters(self) -> None:
+        self._column_filters.clear()
+        self.invalidateFilter()
+
+    def filterAcceptsRow(self, source_row, source_parent):
+        src = self.sourceModel()
+        if src is None:
+            return True
+        for col, filt in self._column_filters.items():
+            value = src.data(
+                src.index(source_row, col, source_parent), Qt.ItemDataRole.UserRole
+            )
+            if not filt.accepts(value):
+                return False
+        return True
+
+    @staticmethod
+    def _sort_key(value):
+        """(type_rank, comparable) so None/mixed types never raise: numbers < strings < None."""
+        if value is None:
+            return (2, 0.0)
+        if isinstance(value, bool):
+            return (0, float(value))
+        if isinstance(value, (int, float)):
+            return (0, float(value))
+        return (1, str(value))
 
     def lessThan(self, left, right):
         """Override to prevent sorting on column 0 (Visible)."""
         # If trying to sort by the Visible column, don't actually sort
         if left.column() == 0:
             return False
-
+        if left.column() >= 9:  # custom columns: type-safe comparison
+            src = self.sourceModel()
+            lv = self._sort_key(src.data(left, self.sortRole()))
+            rv = self._sort_key(src.data(right, self.sortRole()))
+            return lv < rv
         # For other columns, use the default sorting behavior
         return super().lessThan(left, right)
 
@@ -485,6 +562,17 @@ class AnnotationsTable(QWidget):
         )
 
         app_state.cursor_time_changed.connect(self._on_cursor_time_changed_follow)
+
+        def _refresh_custom_columns(fileid):
+            capture = app_state._loaded_files.get_capture_from_id(
+                app_state._selected_capture
+            )
+            if capture is None:
+                self.model.set_custom_columns([])
+                return
+            self.model.set_custom_columns(capture.parent_loadedfile.custom_columns)
+
+        app_state.sigvu_view_config_changed.connect(_refresh_custom_columns)
 
     def _get_app_state(self) -> AppState:
         return QApplication.instance().app_state
