@@ -49,3 +49,30 @@ def test_scroll_to_annotation_time_uses_scroll_to(qapp, tmpdir, monkeypatch):
     from PyQt6.QtWidgets import QAbstractItemView
 
     assert calls[0][1] == QAbstractItemView.ScrollHint.PositionAtTop
+
+
+def test_row_click_seeks_when_locked(qapp, tmpdir, qtbot):
+    from sigvu.annotations_table import AnnotationsTable
+
+    _, capture_id = load_capture(qapp, tmpdir, ANNOTS)
+    table = AnnotationsTable()
+    qapp.app_state.selected_capture_changed.emit(capture_id)
+    app_state = qapp.app_state
+    # The real app selects the capture on file load (MainWindow/CapturesPanel);
+    # the manual emit above only refreshes the model, so set it for real here --
+    # _on_selection_changed reads app_state._selected_capture.
+    app_state.set_selected_capture(capture_id)
+    app_state.set_lock_times(True)
+    try:
+        with qtbot.waitSignal(
+            app_state.time_view_seek_to_time_requested, timeout=1000
+        ) as blocker:
+            source_index = table.model.index(1, 0)  # "mid" at 1.0 s
+            proxy_index = table.proxy_model.mapFromSource(source_index)
+            from PyQt6.QtCore import QItemSelection, QItemSelectionModel
+
+            selection = QItemSelection(proxy_index, proxy_index)
+            table.table.selectionModel().select(selection, QItemSelectionModel.Select)
+        assert blocker.args[0] == pytest.approx(1.0)
+    finally:
+        app_state.set_lock_times(False)

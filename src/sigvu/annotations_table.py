@@ -515,6 +515,17 @@ class AnnotationsTable(QWidget):
         )
         app_state.set_selected_annotation(annotation_id)
 
+        # When Lock Times is engaged, jumping to an annotation brings both plots to its start.
+        if (
+            annotation_dict is not None
+            and app_state.get_lock_times()
+            and not self._updating_selection
+        ):
+            start = annotation_dict.get_start_time_sec(app_state._selected_capture)
+            if start is not None:
+                app_state.time_view_seek_to_time(start)
+                app_state.waterfall_view_seek_to_time(start)
+
     def _on_annotation_selection_changed_externally(
         self, annotation_id: AnnotationID | None
     ):
