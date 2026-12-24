@@ -99,4 +99,11 @@ def test_annotations_menu_add_custom_column(qapp, tmpdir, monkeypatch):
         lf.save()
     finally:
         w.close()
+        w.deleteLater()
+        # Flush deferred Qt deletion: each leaked MainWindow keeps its
+        # pyqtgraph ViewBox/QMenu native objects alive, and offscreen Qt
+        # segfaults intermittently when yet another MainWindow is built
+        # after enough accumulation (observed in
+        # test_sigmf_loading_performance's own fixture's SpecanView init).
+        qapp.processEvents()
         settings.clear()

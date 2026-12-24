@@ -46,4 +46,11 @@ def test_main_window_has_indicator_in_statusbar(qapp):
         assert qapp.app_state.get_lock_times() is False
     finally:
         w.close()
+        w.deleteLater()
+        # Flush deferred Qt deletion so this test's MainWindow (and its
+        # pyqtgraph ViewBox/QMenu native objects) do not accumulate --
+        # offscreen Qt segfaults intermittently when yet another MainWindow
+        # is built after enough accumulation (observed in
+        # test_sigmf_loading_performance's own fixture's SpecanView init).
+        qapp.processEvents()
         settings.clear()
