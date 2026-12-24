@@ -316,12 +316,22 @@ def populate_menubar(menu_bar: QMenuBar, parent: QObject):
     toggle_all_action.setShortcut("Ctrl+R")
     toggle_all_action.triggered.connect(toggle_all_annotations)
 
+    add_custom_column_action = QAction(text="Add Custom Column…", parent=parent)
+    add_custom_column_action.setStatusTip(
+        "Add a table column showing a custom JSON field of the annotations"
+    )
+    add_custom_column_action.triggered.connect(
+        lambda: parent.annotation_table.prompt_add_custom_column()
+    )
+
     annotations_menu = QMenu("&Annotations", menu_bar)
     annotations_menu.addAction(annotation_from_selection)
     annotations_menu.addSeparator()
     annotations_menu.addAction(show_all_action)
     annotations_menu.addAction(hide_all_action)
     annotations_menu.addAction(toggle_all_action)
+    annotations_menu.addSeparator()
+    annotations_menu.addAction(add_custom_column_action)
 
     # View menu for toggling plot visibility
     view_menu = QMenu("&View", menu_bar)

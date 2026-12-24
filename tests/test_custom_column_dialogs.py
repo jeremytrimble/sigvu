@@ -55,3 +55,48 @@ def test_filter_dialog_nominal_values(qtbot):
     d._on_accept()  # nothing checked -> values kept == all values pre-checked
     assert d.result_filter.kind == "values"
     assert d.result_filter.values == {"FM", "AM"}
+
+
+def test_annotations_menu_add_custom_column(qapp, tmpdir, monkeypatch):
+    from PyQt6.QtCore import QSettings as _QS
+
+    from conftest import load_capture
+    from sigvu.main import MainWindow
+    from sigvu.ui_constants import SETTINGS_APPLICATION, SETTINGS_ORGANIZATION
+    from test_lock_times import _make_app_with_state
+
+    _make_app_with_state(qapp)
+    lf, capture_id = load_capture(
+        qapp, tmpdir, [{"start_index": 0, "length": 100_000, "core:label": "a"}]
+    )
+    qapp.app_state.set_selected_capture(capture_id)
+
+    class FakeDialog:
+        def __init__(self, parent=None, name="", json_path=""):
+            self.result_def = CustomColumnDef(name="SNR", json_path="metrics.snr_db")
+
+        def exec(self):
+            return 1
+
+    # prompt_add_custom_column imports the dialog lazily at call time, so
+    # patching the module attribute is picked up.
+    monkeypatch.setattr("sigvu.custom_column_dialogs.AddCustomColumnDialog", FakeDialog)
+    settings = _QS(SETTINGS_ORGANIZATION, SETTINGS_APPLICATION)
+    settings.clear()
+    w = MainWindow()
+    try:
+        ann_menu = next(
+            m.menu() for m in w.menuBar().actions() if m.text() == "&Annotations"
+        )
+        act = next(a for a in ann_menu.actions() if a.text() == "Add Custom Column…")
+        act.trigger()
+        assert [c.name for c in lf.custom_columns] == ["SNR"]
+        # (Rev 2) act.trigger() marks the file unsaved; w.close() would then
+        # open the MODAL unsaved-changes QMessageBox (main.py closeEvent ->
+        # AppState.check_unsaved_changes_and_prompt), which blocks forever in
+        # a headless process. Save first -- this also proves the column
+        # survives a save.
+        lf.save()
+    finally:
+        w.close()
+        settings.clear()

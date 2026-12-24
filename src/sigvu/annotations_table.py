@@ -673,6 +673,21 @@ class AnnotationsTable(QWidget):
         )
         return capture.parent_loadedfile if capture else None
 
+    def prompt_add_custom_column(self) -> None:
+        """Open the Add Custom Column dialog and append the result to the
+        current file. Shared by the header context menu and the Annotations
+        menu so both paths stay identical (recents are saved by the dialog)."""
+        from .custom_column_dialogs import AddCustomColumnDialog
+
+        loaded_file = self._current_loaded_file()
+        if loaded_file is None:
+            return
+        dlg = AddCustomColumnDialog(self)
+        if dlg.exec() and dlg.result_def is not None:
+            loaded_file.set_custom_columns(
+                self.model.custom_columns() + [dlg.result_def]
+            )
+
     def _build_header_menu(self, logical_col: int, loaded_file):
         """Build the header context menu (pure construction, no exec).
 
@@ -715,8 +730,6 @@ class AnnotationsTable(QWidget):
         return menu, actions
 
     def _on_header_context_menu(self, position):
-        from .custom_column_dialogs import AddCustomColumnDialog
-
         header = self.table.horizontalHeader()
         logical_col = header.logicalIndexAt(position)
         loaded_file = self._current_loaded_file()
@@ -729,11 +742,7 @@ class AnnotationsTable(QWidget):
         if action is None:
             return
         if action == actions["add"]:
-            dlg = AddCustomColumnDialog(self)
-            if dlg.exec() and dlg.result_def is not None:
-                loaded_file.set_custom_columns(
-                    self.model.custom_columns() + [dlg.result_def]
-                )
+            self.prompt_add_custom_column()
         elif (
             getattr(action.data(), "__class__", None) is tuple
             and action.data()[0] == "recent"
