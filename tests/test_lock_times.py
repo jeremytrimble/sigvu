@@ -2,7 +2,7 @@
 
 import pytest
 
-from sigvu.app_state import AppState, compute_lock_scroll_target
+from sigvu.app_state import AppState
 from sigvu.ui_constants import (
     SETTINGS_ORGANIZATION,
     SETTINGS_APPLICATION,
@@ -48,27 +48,6 @@ def test_set_lock_times_emits_only_on_change(app_state, qtbot):
     assert blocker.args == [True]
 
 
-@pytest.mark.parametrize(
-    "focus, lo, hi, want",
-    [
-        (5.0, 0.0, 10.0, None),  # already visible -> don't move
-        (
-            -1.0,
-            0.0,
-            10.0,
-            (-1.2, 8.8),
-        ),  # left of window -> shift left by distance + 2% margin
-        (11.0, 0.0, 10.0, (1.2, 11.2)),  # right -> shift right
-    ],
-)
-def test_compute_lock_scroll_target(focus, lo, hi, want):
-    got = compute_lock_scroll_target(focus, (lo, hi))
-    if want is None:
-        assert got is None
-    else:
-        assert got == pytest.approx(want)
-
-
 def _make_app_with_state(qapp):
     if not hasattr(qapp, "app_state"):
         from PyQt6.QtCore import QThreadPool
@@ -80,42 +59,6 @@ def _make_app_with_state(qapp):
         qapp.thread_pool = QThreadPool()
         qapp.thread_pool.setMaxThreadCount(4)
     return qapp
-
-
-def test_time_view_ensure_time_visible_keeps_zoom(qapp):
-    _make_app_with_state(qapp)
-    from sigvu.time_view import TimeView
-
-    tv = TimeView()
-    tv._selected_capture_id = None  # ensure_time_visible must not need data
-    tv._time_plot.setXRange(10.0, 12.0, padding=0)
-
-    tv.ensure_time_visible(11.0)  # already visible -> untouched
-    xr, _ = tv._time_plot.viewRange()
-    assert xr == pytest.approx((10.0, 12.0))
-
-    tv.ensure_time_visible(25.0)  # far right -> same width, shifted
-    xr, _ = tv._time_plot.viewRange()
-    assert xr[1] - xr[0] == pytest.approx(2.0)
-    assert xr[0] < 25.0 < xr[1]
-
-
-def test_waterfall_ensure_time_visible_keeps_zoom(qapp):
-    _make_app_with_state(qapp)
-    from sigvu.waterfall_view import WaterfallView
-
-    wf = WaterfallView()
-    wf._current_capture_id = None
-    wf._waterfall.setYRange(10.0, 12.0, padding=0)
-
-    wf.ensure_time_visible(11.0)
-    _, yr = wf._waterfall.viewRange()
-    assert yr == pytest.approx((10.0, 12.0))
-
-    wf.ensure_time_visible(-5.0)
-    _, yr = wf._waterfall.viewRange()
-    assert yr[1] - yr[0] == pytest.approx(2.0)
-    assert yr[0] < -5.0 < yr[1]
 
 
 def test_time_view_get_set_time_range_roundtrip(qapp):

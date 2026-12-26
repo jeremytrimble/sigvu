@@ -367,14 +367,14 @@ def populate_menubar(menu_bar: QMenuBar, parent: QObject):
 
     view_menu.addSeparator()
 
-    # Lock Times toggle (co-scroll Time & Waterfall views)
+    # Lock Times toggle (range-sync of Time & Waterfall views)
     app_state = QApplication.instance().app_state
     lock_times_action = QAction(text="Lock Times", parent=parent)
     lock_times_action.setCheckable(True)
     lock_times_action.setChecked(app_state.get_lock_times())
     lock_times_action.setShortcut("Ctrl+L")
     lock_times_action.setStatusTip(
-        "Scroll the time and waterfall views together (Ctrl+L)"
+        "Keep the Time and Waterfall views on the same time range (Ctrl+L)"
     )
     lock_times_action.toggled.connect(lambda checked: app_state.set_lock_times(checked))
     app_state.lock_times_changed.connect(lock_times_action.setChecked)

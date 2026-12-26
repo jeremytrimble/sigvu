@@ -86,24 +86,6 @@ class SignalGate:
             self._update_in_progress = False
 
 
-def compute_lock_scroll_target(
-    focus_time_sec: float, target_window: tuple[float, float]
-) -> tuple[float, float] | None:
-    """Return a new (lo, hi) window for the *target* view, preserving its width,
-    such that focus_time_sec is visible with a small margin. Return None if it is
-    already visible (nothing to move)."""
-    lo, hi = target_window
-    width = hi - lo
-    margin = 0.02 * width
-    if lo <= focus_time_sec <= hi:
-        return None
-    if focus_time_sec < lo:
-        new_lo = focus_time_sec - margin
-    else:
-        new_lo = focus_time_sec + margin - width
-    return (new_lo, new_lo + width)
-
-
 def make_numpy_array_readonly(arr: np.ndarray) -> np.ndarray:
     """
     Convert a numpy array to a read-only array.

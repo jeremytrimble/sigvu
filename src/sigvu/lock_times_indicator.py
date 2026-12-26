@@ -1,6 +1,6 @@
 """Status-bar time-lock indicator: a clock with a padlock hasp.
 
-Closed hasp = time lock ON (Time & Waterfall views co-scroll); open/detached
+Closed hasp = time lock ON (Time & Waterfall views show the same time range); open/detached
 hasp = OFF. Clicking toggles AppState.set_lock_times — the same state driven
 by the View > Lock Times menu action; both stay in sync through the existing
 AppState.lock_times_changed signal. No state lives in this widget.
@@ -90,8 +90,8 @@ class LockTimesIndicator(QToolButton):
     def _sync(self, enabled: bool):
         self.setIcon(make_lock_times_icon(locked=enabled))
         state = (
-            "On — Time & Waterfall scroll together"
+            "On — Time & Waterfall show the same time range"
             if enabled
-            else "Off — plots scroll independently"
+            else "Off — plots scroll and zoom independently"
         )
         self.setToolTip(f"Time Lock: {state} (click to toggle, Ctrl+L)")

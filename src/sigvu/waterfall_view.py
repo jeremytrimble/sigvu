@@ -292,14 +292,6 @@ class WaterfallView(QWidget):
     def set_time_range(self, t_lo: float, t_hi: float) -> None:
         self._waterfall.setYRange(t_lo, t_hi, padding=0)
 
-    def ensure_time_visible(self, time_sec: float) -> None:
-        from .app_state import compute_lock_scroll_target
-
-        _, y_range = self._waterfall.viewRange()
-        new_window = compute_lock_scroll_target(time_sec, (y_range[0], y_range[1]))
-        if new_window is not None:
-            self._waterfall.setYRange(*new_window, padding=0)
-
     def _on_scene_mouse_moved(self, pos: QPointF):
         if self._waterfall.sceneBoundingRect().contains(pos):
             mousePoint = self._waterfall.getViewBox().mapSceneToView(pos)
