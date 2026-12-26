@@ -284,27 +284,44 @@ class MainWindow(QMainWindow):
         self.waterfall_view.time_window_changed.connect(
             self._on_waterfall_window_changed
         )
+        app_state.lock_times_changed.connect(self._on_lock_times_changed)
+        app_state.selected_capture_changed.connect(self._on_capture_selected_for_lock)
 
     def _on_time_view_window_changed(self, t_lo: float, t_hi: float):
-        self._sync_time_windows(source="waterfall_target", t_lo=t_lo, t_hi=t_hi)
+        self._apply_equal_time_ranges(t_lo, t_hi)
 
     def _on_waterfall_window_changed(self, t_lo: float, t_hi: float):
-        self._sync_time_windows(source="time_target", t_lo=t_lo, t_hi=t_hi)
+        self._apply_equal_time_ranges(t_lo, t_hi)
 
-    def _sync_time_windows(self, source: str, t_lo: float, t_hi: float) -> None:
-        """Lock Times: keep the other plot scrolled to the focused time (zoom-preserved)."""
+    def _apply_equal_time_ranges(self, t_lo: float, t_hi: float) -> None:
+        """Lock Times: both plots always show the identical time range."""
         app_state = QApplication.instance().app_state
         if self._lock_sync_in_progress or not app_state.get_lock_times():
             return
-        focus = app_state._cursor_time
-        if not (t_lo <= focus <= t_hi):
-            focus = (t_lo + t_hi) / 2.0
-        target = self.waterfall_view if source == "waterfall_target" else self.time_view
         self._lock_sync_in_progress = True
         try:
-            target.ensure_time_visible(focus)
+            self.time_view.set_time_range(t_lo, t_hi)
+            self.waterfall_view.set_time_range(t_lo, t_hi)
+            # ViewBox limits (e.g. waterfall maxYRange=5.0) can clamp a
+            # setYRange request below the requested width; copy the
+            # waterfall's actually-shown range back so the identical-ranges
+            # invariant holds no matter what the limits are.
+            self.time_view.set_time_range(*self.waterfall_view.get_time_range())
         finally:
             self._lock_sync_in_progress = False
+
+    def _on_lock_times_changed(self, enabled: bool) -> None:
+        if enabled:
+            # Re-locking: adopt the Time view's range as the shared range.
+            self._apply_equal_time_ranges(*self.time_view.get_time_range())
+
+    def _on_capture_selected_for_lock(self, capture_id) -> None:
+        app_state = QApplication.instance().app_state
+        if app_state.get_lock_times():
+            # The views' own selected_capture_changed handlers (connected
+            # earlier, in their constructors) have already set their initial
+            # ranges; adopt the Time view's as the shared one.
+            self._apply_equal_time_ranges(*self.time_view.get_time_range())
 
     def _update_annotations_dock_title(self, *args, **kwargs):
         app_state: AppState = QApplication.instance().app_state

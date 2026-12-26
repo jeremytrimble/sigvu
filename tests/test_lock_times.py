@@ -136,27 +136,62 @@ def test_waterfall_get_set_time_range_roundtrip(qapp):
     assert wf.get_time_range() == pytest.approx((10.0, 14.0))
 
 
-def test_main_window_sync_moves_other_view_when_locked(qapp):
+def _make_locked_main_window(qapp):
     _make_app_with_state(qapp)
     from PyQt6.QtCore import QSettings as _QS
     from sigvu.main import MainWindow
 
-    app_state = qapp.app_state
     settings = _QS(SETTINGS_ORGANIZATION, SETTINGS_APPLICATION)
     settings.clear()
     w = MainWindow()
+    qapp.app_state.set_lock_times(True)
+    return w, settings
+
+
+def test_lock_mirrors_time_view_range_onto_waterfall(qapp):
+    w, settings = _make_locked_main_window(qapp)
     try:
+        w.time_view.set_time_range(48.0, 52.0)
+        assert w.waterfall_view.get_time_range() == pytest.approx((48.0, 52.0))
+    finally:
+        w.close()
+        settings.clear()
+
+
+def test_lock_mirrors_waterfall_range_onto_time_view(qapp):
+    w, settings = _make_locked_main_window(qapp)
+    try:
+        w.waterfall_view.set_time_range(10.0, 14.0)
+        assert w.time_view.get_time_range() == pytest.approx((10.0, 14.0))
+    finally:
+        w.close()
+        settings.clear()
+
+
+def test_lock_on_adopts_time_view_range(qapp):
+    w, settings = _make_locked_main_window(qapp)
+    try:
+        app_state = qapp.app_state
+        app_state.set_lock_times(False)
+        w.time_view.set_time_range(3.0, 8.0)
+        w.waterfall_view.set_time_range(100.0, 105.0)
         app_state.set_lock_times(True)
-        app_state.set_cursor_time(50.0)  # focused time far outside both windows
-        w.time_view._time_plot.setXRange(
-            48.0, 52.0, padding=0
-        )  # source view contains it
-        _, yr = w.waterfall_view._waterfall.viewRange()
-        width = yr[1] - yr[0]
-        # waterfall was moved and kept its zoom width
-        assert yr[0] <= 50.0 <= yr[1]
-        _, yr2 = w.waterfall_view._waterfall.viewRange()
-        assert yr2[1] - yr2[0] == pytest.approx(width)
+        assert w.waterfall_view.get_time_range() == pytest.approx((3.0, 8.0))
+        assert w.time_view.get_time_range() == pytest.approx((3.0, 8.0))
+    finally:
+        w.close()
+        settings.clear()
+
+
+def test_lock_mirror_respects_waterfall_zoom_limit(qapp):
+    w, settings = _make_locked_main_window(qapp)
+    try:
+        w.waterfall_view._waterfall.setLimits(maxYRange=1.0)
+        w.time_view.set_time_range(10.0, 20.0)
+        wf = w.waterfall_view.get_time_range()
+        tv = w.time_view.get_time_range()
+        assert wf[1] - wf[0] == pytest.approx(1.0)
+        assert tv == pytest.approx(wf)  # lock invariant: identical ranges
     finally:
         w.close()
         settings.clear()
