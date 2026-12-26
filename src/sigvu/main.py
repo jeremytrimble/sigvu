@@ -71,6 +71,11 @@ class MainWindow(QMainWindow):
         super().__init__()
 
         self._lock_sync_in_progress = False
+        # Which view's time axis moved most recently ("time"/"waterfall").
+        # Re-locking adopts THAT view's range; both views move together while
+        # locked, and capture selection resets this to "time" (there both
+        # views receive their initial ranges simultaneously).
+        self._last_moved_time_axis = "time"
 
         # Get version info and set window title
         version_info = get_version_info()
@@ -288,9 +293,13 @@ class MainWindow(QMainWindow):
         app_state.selected_capture_changed.connect(self._on_capture_selected_for_lock)
 
     def _on_time_view_window_changed(self, t_lo: float, t_hi: float):
+        if not self._lock_sync_in_progress:
+            self._last_moved_time_axis = "time"
         self._apply_equal_time_ranges(t_lo, t_hi)
 
     def _on_waterfall_window_changed(self, t_lo: float, t_hi: float):
+        if not self._lock_sync_in_progress:
+            self._last_moved_time_axis = "waterfall"
         self._apply_equal_time_ranges(t_lo, t_hi)
 
     def _apply_equal_time_ranges(self, t_lo: float, t_hi: float) -> None:
@@ -312,16 +321,27 @@ class MainWindow(QMainWindow):
 
     def _on_lock_times_changed(self, enabled: bool) -> None:
         if enabled:
-            # Re-locking: adopt the Time view's range as the shared range.
-            self._apply_equal_time_ranges(*self.time_view.get_time_range())
+            # Re-locking: adopt whichever view's time axis moved most recently.
+            view = (
+                self.waterfall_view
+                if self._last_moved_time_axis == "waterfall"
+                else self.time_view
+            )
+            self._apply_equal_time_ranges(*view.get_time_range())
 
     def _on_capture_selected_for_lock(self, capture_id) -> None:
         app_state = QApplication.instance().app_state
+        # Both views just set their own initial ranges simultaneously (their
+        # slots ran before this one; while locked, each range change mirrors,
+        # so without this the LAST-set view would silently "win"). The Time
+        # view is the adopted reference at capture selection, and it becomes
+        # the "most recently moved" baseline.
+        self._last_moved_time_axis = "time"
         if app_state.get_lock_times():
-            # The views' own selected_capture_changed handlers (connected
-            # earlier, in their constructors) have already set their initial
-            # ranges; adopt the Time view's as the shared one.
-            self._apply_equal_time_ranges(*self.time_view.get_time_range())
+            initial = self.time_view.set_initial_range()
+            if initial is None:
+                initial = self.time_view.get_time_range()
+            self._apply_equal_time_ranges(*initial)
 
     def _update_annotations_dock_title(self, *args, **kwargs):
         app_state: AppState = QApplication.instance().app_state

@@ -163,9 +163,23 @@ class TimeView(QWidget):
         # save which capture we are displaying
         self._selected_capture_id = capture_id
         self._annotation_manager.set_current_capture(capture_id)
+        self.set_initial_range()
 
+    def set_initial_range(self) -> tuple[float, float] | None:
+        """Set the default visible range for the current capture; return it.
+
+        Returns None when it can't be computed (no/invalid capture or sample
+        rate). Also used by the Lock-Times arbiter so capture selection can
+        adopt the Time view's range deterministically (see MainWindow.
+        _on_capture_selected_for_lock).
+        """
         app_state = self._get_app_state()
+        capture_id = self._selected_capture_id
+        if capture_id is None:
+            return None
         capture = app_state.get_capture_by_id(capture_id)
+        if capture is None:
+            return None
         loaded_file = capture.parent_loadedfile
 
         sample_rate_Hz = loaded_file.sigmf_file.get_global_field(
@@ -173,7 +187,7 @@ class TimeView(QWidget):
         )
         if sample_rate_Hz is None or sample_rate_Hz <= 0:
             log.error("Invalid or missing sample rate. Cannot display time data.")
-            return
+            return None
 
         start_time_sec = 0.0
         end_time_sec = min(
@@ -185,6 +199,7 @@ class TimeView(QWidget):
         #  this will cause the _on_range_changed to be called, which will
         #  trigger loading of the data in the background
         self._time_plot.setXRange(start_time_sec, end_time_sec)
+        return (start_time_sec, end_time_sec)
 
     def _on_annotation_changed(
         self, annotation_id: AnnotationID, action: LoadedDictAction

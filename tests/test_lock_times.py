@@ -111,16 +111,59 @@ def test_lock_mirrors_waterfall_range_onto_time_view(qapp):
         settings.clear()
 
 
-def test_lock_on_adopts_time_view_range(qapp):
+def test_relock_adopts_last_moved_time_view_range(qapp):
     w, settings = _make_locked_main_window(qapp)
     try:
         app_state = qapp.app_state
         app_state.set_lock_times(False)
-        w.time_view.set_time_range(3.0, 8.0)
-        w.waterfall_view.set_time_range(100.0, 105.0)
+        w.waterfall_view.set_time_range(100.0, 105.0)  # moved first
+        w.time_view.set_time_range(3.0, 8.0)  # moved most recently
         app_state.set_lock_times(True)
-        assert w.waterfall_view.get_time_range() == pytest.approx((3.0, 8.0))
         assert w.time_view.get_time_range() == pytest.approx((3.0, 8.0))
+        assert w.waterfall_view.get_time_range() == pytest.approx((3.0, 8.0))
+    finally:
+        w.close()
+        settings.clear()
+
+
+def test_relock_adopts_last_moved_waterfall_range(qapp):
+    w, settings = _make_locked_main_window(qapp)
+    try:
+        app_state = qapp.app_state
+        app_state.set_lock_times(False)
+        w.time_view.set_time_range(3.0, 8.0)  # moved first
+        w.waterfall_view.set_time_range(100.0, 105.0)  # moved most recently
+        app_state.set_lock_times(True)
+        assert w.time_view.get_time_range() == pytest.approx((100.0, 105.0))
+        assert w.waterfall_view.get_time_range() == pytest.approx((100.0, 105.0))
+    finally:
+        w.close()
+        settings.clear()
+
+
+def test_capture_selection_sets_equal_time_ranges(qapp, tmpdir):
+    from PyQt6.QtCore import QSettings as _QS
+
+    from conftest import load_capture
+    from sigvu.main import MainWindow
+
+    _make_app_with_state(qapp)
+    settings = _QS(SETTINGS_ORGANIZATION, SETTINGS_APPLICATION)
+    settings.clear()
+    lf, capture_id = load_capture(
+        qapp, tmpdir, [{"start_index": 0, "length": 100_000, "core:label": "a"}]
+    )
+    w = MainWindow()
+    try:
+        qapp.app_state.set_lock_times(True)
+        qapp.app_state.set_selected_capture(capture_id)
+        tv = w.time_view.get_time_range()
+        wf = w.waterfall_view.get_time_range()
+        assert tv == pytest.approx(wf)  # lock ON: identical ranges
+        # The adopted range must be the Time view's initial one: 100_000
+        # samples at 1 MHz = (0.0, 0.1) s -- NOT the waterfall's own
+        # 1000-frame initial span.
+        assert tv == pytest.approx((0.0, 0.1))
     finally:
         w.close()
         settings.clear()
