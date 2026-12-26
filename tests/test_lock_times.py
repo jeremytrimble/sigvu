@@ -118,6 +118,24 @@ def test_waterfall_ensure_time_visible_keeps_zoom(qapp):
     assert yr[0] < -5.0 < yr[1]
 
 
+def test_time_view_get_set_time_range_roundtrip(qapp):
+    _make_app_with_state(qapp)
+    from sigvu.time_view import TimeView
+
+    tv = TimeView()
+    tv.set_time_range(48.0, 52.0)
+    assert tv.get_time_range() == pytest.approx((48.0, 52.0))
+
+
+def test_waterfall_get_set_time_range_roundtrip(qapp):
+    _make_app_with_state(qapp)
+    from sigvu.waterfall_view import WaterfallView
+
+    wf = WaterfallView()
+    wf.set_time_range(10.0, 14.0)
+    assert wf.get_time_range() == pytest.approx((10.0, 14.0))
+
+
 def test_main_window_sync_moves_other_view_when_locked(qapp):
     _make_app_with_state(qapp)
     from PyQt6.QtCore import QSettings as _QS

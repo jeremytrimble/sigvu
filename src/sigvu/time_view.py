@@ -308,6 +308,14 @@ class TimeView(QWidget):
 
         self._time_plot.setXRange(new_x_min, new_x_max, padding=0)
 
+    def get_time_range(self) -> tuple[float, float]:
+        """Visible time range (seconds) — the X axis here."""
+        xr, _ = self._time_plot.viewRange()
+        return (xr[0], xr[1])
+
+    def set_time_range(self, t_lo: float, t_hi: float) -> None:
+        self._time_plot.setXRange(t_lo, t_hi, padding=0)
+
     def ensure_time_visible(self, time_sec: float) -> None:
         """Minimal scroll (zoom-preserving) so *time_sec* is inside the view."""
         from .app_state import compute_lock_scroll_target

@@ -284,6 +284,14 @@ class WaterfallView(QWidget):
 
         self._waterfall.setYRange(new_y_min, new_y_max, padding=0)
 
+    def get_time_range(self) -> tuple[float, float]:
+        """Visible time range (seconds) — the Y axis here."""
+        _, yr = self._waterfall.viewRange()
+        return (yr[0], yr[1])
+
+    def set_time_range(self, t_lo: float, t_hi: float) -> None:
+        self._waterfall.setYRange(t_lo, t_hi, padding=0)
+
     def ensure_time_visible(self, time_sec: float) -> None:
         from .app_state import compute_lock_scroll_target
 
