@@ -71,11 +71,12 @@ def decode_columns(text: str | None) -> list[CustomColumnDef]:
 class ColumnFilter:
     """Per-column filter applied on the proxy's UserRole values."""
 
-    kind: str  # "range" | "values"
+    kind: str  # "range" | "values" | "substring"
     min: float | None = None  # range only
     max: float | None = None  # range only
     values: set = dataclasses.field(default_factory=set)  # values only
     exclude: bool = False  # values only: omit instead of keep
+    substring: str = ""  # substring only
 
     def accepts(self, value: Any) -> bool:
         if self.kind == "range":
@@ -91,4 +92,9 @@ class ColumnFilter:
             s = "" if value is None else str(value)
             inside = s in self.values
             return not inside if self.exclude else inside
+        elif self.kind == "substring":
+            if not self.substring:
+                return True
+            s = "" if value is None else str(value)
+            return self.substring.lower() in s.lower()
         return True  # unknown kind -> no filtering (fail open)

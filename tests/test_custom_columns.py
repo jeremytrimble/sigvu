@@ -213,3 +213,19 @@ class TestDisplayFieldReset:
             cache_manager=CacheManager(base_path=Path(tmpdir) / "cache_reset")
         ).load_file(meta_path)
         assert lf2.annotation_display_field is None
+
+
+def test_column_filter_substring_kind():
+    from sigvu.custom_columns import ColumnFilter
+
+    f = ColumnFilter(kind="substring", substring="abel")
+    assert f.accepts("Label A")
+    assert not f.accepts("Other")  # RED now: unknown kind fails open (True)
+    ci = ColumnFilter(kind="substring", substring="LABEL")
+    assert ci.accepts("my label")  # case-insensitive both sides
+    assert not ci.accepts(None)  # missing values never match
+    num = ColumnFilter(kind="substring", substring="15.0")
+    assert num.accepts(15.0)  # matches str(raw value)
+    assert not num.accepts(5.0)
+    empty = ColumnFilter(kind="substring", substring="")
+    assert empty.accepts("anything")  # empty substring == no filtering
