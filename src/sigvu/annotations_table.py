@@ -889,6 +889,7 @@ class AnnotationsTable(QWidget):
         menu = QMenu(self)
         goto_start_time_action = menu.addAction("Go to Start Time")
         goto_end_time_action = menu.addAction("Go to End Time")
+        annotation_to_selection_action = menu.addAction("Annotation to Selection")
         view_json_action = menu.addAction("View/Edit Annotation JSON")
         delete_action = menu.addAction("Delete Annotation")
 
@@ -902,6 +903,8 @@ class AnnotationsTable(QWidget):
             self._goto_annotation_time(source_index.row(), to_start=True)
         elif action == goto_end_time_action:
             self._goto_annotation_time(source_index.row(), to_start=False)
+        elif action == annotation_to_selection_action:
+            self.annotation_to_selection(source_index.row())
 
     def _goto_annotation_time(self, row, to_start: bool):
         """Seek to the annotation's start or end time."""
@@ -922,6 +925,54 @@ class AnnotationsTable(QWidget):
         if time_sec is not None:
             app_state.time_view_seek_to_time(time_sec)
             app_state.waterfall_view_seek_to_time(time_sec)
+
+    def annotation_to_selection(self, row: int | None = None) -> bool:
+        """Set the ROI (time/frequency intervals) to an annotation's extents.
+
+        The inverse of 'Annotation from Selection' (Ctrl+T): the AppState
+        intervals drive the ROI in the time view, waterfall and specan.
+
+        Row resolution: right-clicked row when given; otherwise the first
+        selected table row, then the current index. Returns True on success.
+        """
+        if row is None:
+            selection_model = self.table.selectionModel()
+            selected = selection_model.selectedRows() if selection_model else []
+            if selected:
+                row = self.proxy_model.mapToSource(selected[0]).row()
+            else:
+                current = self.table.currentIndex()
+                if not current.isValid():
+                    log.warning("Annotation to Selection: no row selected.")
+                    return False
+                row = self.proxy_model.mapToSource(current).row()
+
+        _, annotation = self.model._get_annotation_id_and_dict_for_row_idx(row)
+        if annotation is None:
+            log.warning(f"Annotation to Selection: no annotation at row {row}.")
+            return False
+
+        app_state = self._get_app_state()
+        capture_id = app_state._selected_capture
+        if capture_id is None:
+            log.warning("Annotation to Selection: no capture selected.")
+            return False
+
+        t0 = annotation.get_start_time_sec(capture_id)
+        t1 = annotation.get_end_time_sec(capture_id)
+        if t0 is None or t1 is None or t1 <= t0:
+            log.warning("Annotation to Selection: invalid time extents.")
+            return False
+        app_state.set_time_interval((t0, t1))
+
+        low = annotation.low_frequency_Hz
+        high = annotation.high_frequency_Hz
+        if low is not None and high is not None and high > low:
+            app_state.set_frequency_interval((low, high))
+        else:
+            # ROI must depict exactly this annotation: clear a stale band.
+            app_state.set_frequency_interval(None)
+        return True
 
     def _view_edit_annotation_json(self, row):
         """Open a dialog to view and edit the annotation's raw JSON."""
