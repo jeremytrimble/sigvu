@@ -107,3 +107,64 @@ def test_annotations_menu_add_custom_column(qapp, tmpdir, monkeypatch):
         # test_sigmf_loading_performance's own fixture's SpecanView init).
         qapp.processEvents()
         settings.clear()
+
+
+def test_dialog_numeric_type_options(qtbot):
+    d = ColumnFilterDialog("SNR", [5.0, 15.0, None])
+    kinds = [d.type_combo.itemText(i) for i in range(d.type_combo.count())]
+    assert kinds == ["Numeric Range", "Substring Match"]
+    assert d.stack.currentWidget() is d._pages["range"]  # default
+
+
+def test_dialog_categorical_type_options(qtbot):
+    d = ColumnFilterDialog("Mode", ["FM", "AM"])
+    kinds = [d.type_combo.itemText(i) for i in range(d.type_combo.count())]
+    assert kinds == ["Checkboxes", "Substring Match"]
+    assert d.stack.currentWidget() is d._pages["values"]  # default
+
+
+def test_dialog_select_all_none_buttons(qtbot):
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtWidgets import QPushButton
+
+    d = ColumnFilterDialog("Mode", ["FM", "AM", "PM"])
+    buttons = {b.text(): b for b in d.findChildren(QPushButton)}
+    assert {"Select All", "Select None"} <= set(buttons)
+    buttons["Select None"].click()
+    assert all(
+        d.value_list.item(i).checkState() != Qt.CheckState.Checked
+        for i in range(d.value_list.count())
+    )
+    buttons["Select All"].click()
+    assert all(
+        d.value_list.item(i).checkState() == Qt.CheckState.Checked
+        for i in range(d.value_list.count())
+    )
+
+
+def test_dialog_accept_substring(qtbot):
+    from sigvu.custom_columns import ColumnFilter
+
+    d = ColumnFilterDialog("Mode", ["FM", "AM"])
+    d.type_combo.setCurrentText("Substring Match")
+    d.substring_edit.setText("am")
+    d._on_accept()
+    assert d.result_filter == ColumnFilter(kind="substring", substring="am")
+
+
+def test_dialog_empty_substring_clears_filter(qtbot):
+    d = ColumnFilterDialog("Mode", ["FM", "AM"])
+    d.type_combo.setCurrentText("Substring Match")
+    d.substring_edit.setText("")
+    d._on_accept()
+    assert d.result_filter is None
+    assert d.result() == 1  # accepted so the caller pops the filter
+
+
+def test_dialog_range_regression(qtbot):
+    from sigvu.custom_columns import ColumnFilter
+
+    d = ColumnFilterDialog("SNR", [5.0, 15.0])
+    d.min_edit.setText("10")
+    d._on_accept()
+    assert d.result_filter == ColumnFilter(kind="range", min=10.0, max=None)

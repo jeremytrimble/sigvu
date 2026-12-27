@@ -2,6 +2,7 @@
 
 from PyQt6.QtCore import QSettings, Qt
 from PyQt6.QtWidgets import (
+    QComboBox,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
@@ -11,6 +12,8 @@ from PyQt6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMessageBox,
+    QPushButton,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -93,7 +96,20 @@ class AddCustomColumnDialog(QDialog):
 
 
 class ColumnFilterDialog(QDialog):
-    """Numeric columns -> min/max; nominal columns -> include/omit checkbox list."""
+    """Filter editor with a type dropdown (owner spec):
+
+    numeric column     -> "Numeric Range" (default) or "Substring Match"
+    categorical column -> "Checkboxes" (default) or "Substring Match"
+
+    ``result_filter`` is None after "Clear Filter" or an empty substring
+    (caller pops the column's filter); otherwise a ``ColumnFilter``.
+    """
+
+    TYPE_LABELS = {
+        "range": "Numeric Range",
+        "values": "Checkboxes",
+        "substring": "Substring Match",
+    }
 
     def __init__(self, column_name: str, value_samples: list, parent=None):
         super().__init__(parent)
@@ -107,33 +123,85 @@ class ColumnFilterDialog(QDialog):
         self.is_numeric = len(numeric_vals) > 0 and all(
             v is None or isinstance(v, (int, float, bool)) for v in value_samples
         )
+        self.eligible = (
+            ["range", "substring"] if self.is_numeric else ["values", "substring"]
+        )
+
         layout = QVBoxLayout(self)
-        if self.is_numeric:
-            row = QHBoxLayout()
-            self.min_edit = QLineEdit()
-            self.max_edit = QLineEdit()
+
+        type_row = QHBoxLayout()
+        type_row.addWidget(QLabel("Filter type:"))
+        self.type_combo = QComboBox()
+        for kind in self.eligible:
+            self.type_combo.addItem(self.TYPE_LABELS[kind])
+        type_row.addWidget(self.type_combo)
+        type_row.addStretch(1)
+        layout.addLayout(type_row)
+
+        self.stack = QStackedWidget()
+        self._pages: dict[str, QWidget] = {}
+
+        # --- Numeric Range page (Min and/or Max) ---
+        page = QWidget()
+        row = QHBoxLayout(page)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.min_edit = QLineEdit()
+        self.max_edit = QLineEdit()
+        if numeric_vals:
             lo, hi = (
                 min(float(v) for v in numeric_vals),
                 max(float(v) for v in numeric_vals),
             )
             self.min_edit.setPlaceholderText(f"min (data min: {lo:g})")
             self.max_edit.setPlaceholderText(f"max (data max: {hi:g})")
-            row.addWidget(QLabel("Min:"))
-            row.addWidget(self.min_edit)
-            row.addWidget(QLabel("Max:"))
-            row.addWidget(self.max_edit)
-            layout.addLayout(row)
-            self.value_list = None
-        else:
-            self.min_edit = self.max_edit = None
-            self.value_list = QListWidget()
-            distinct = sorted({str(v) for v in value_samples if v is not None})
-            for text in distinct:
-                item = QListWidgetItem(text)
-                item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-                item.setCheckState(Qt.CheckState.Checked)
-                self.value_list.addItem(item)
-            layout.addWidget(self.value_list)
+        row.addWidget(QLabel("Min:"))
+        row.addWidget(self.min_edit)
+        row.addWidget(QLabel("Max:"))
+        row.addWidget(self.max_edit)
+        self._pages["range"] = page
+        self.stack.addWidget(page)
+
+        # --- Checkboxes page (distinct values + Select All/None) ---
+        page = QWidget()
+        vbox = QVBoxLayout(page)
+        vbox.setContentsMargins(0, 0, 0, 0)
+        btn_row = QHBoxLayout()
+        select_all = QPushButton("Select All")
+        select_none = QPushButton("Select None")
+        select_all.clicked.connect(lambda: self._set_all_checks(Qt.CheckState.Checked))
+        select_none.clicked.connect(
+            lambda: self._set_all_checks(Qt.CheckState.Unchecked)
+        )
+        btn_row.addWidget(select_all)
+        btn_row.addWidget(select_none)
+        btn_row.addStretch(1)
+        vbox.addLayout(btn_row)
+        self.value_list = QListWidget()
+        distinct = sorted({str(v) for v in value_samples if v is not None})
+        for text in distinct:
+            item = QListWidgetItem(text)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Checked)
+            self.value_list.addItem(item)
+        vbox.addWidget(self.value_list)
+        self._pages["values"] = page
+        self.stack.addWidget(page)
+
+        # --- Substring page ---
+        page = QWidget()
+        sub_row = QHBoxLayout(page)
+        sub_row.setContentsMargins(0, 0, 0, 0)
+        sub_row.addWidget(QLabel("Contains:"))
+        self.substring_edit = QLineEdit()
+        self.substring_edit.setPlaceholderText("Row matches if its value contains…")
+        sub_row.addWidget(self.substring_edit)
+        self._pages["substring"] = page
+        self.stack.addWidget(page)
+
+        layout.addWidget(self.stack)
+        self.type_combo.currentIndexChanged.connect(self._on_type_changed)
+        self._on_type_changed(0)  # default = first eligible kind
+
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok
             | QDialogButtonBox.StandardButton.Cancel
@@ -144,20 +212,28 @@ class ColumnFilterDialog(QDialog):
         )
         buttons.accepted.connect(self._on_accept)
         buttons.rejected.connect(self.reject)
-        # (Rev 2.5) Clear Filter must actually clear: set result_filter None AND accept,
-        # so _open_filter_dialog calls proxy.set_column_filter(col, None) -> pops the filter.
+        # Clear Filter must actually clear: result_filter None AND accept,
+        # so _open_filter_dialog calls proxy.set_column_filter(col, None).
         buttons.button(QDialogButtonBox.StandardButton.RestoreDefaults).clicked.connect(
             self._on_clear_filter
         )
         layout.addWidget(buttons)
 
+    def _on_type_changed(self, index: int):
+        self.stack.setCurrentWidget(self._pages[self.eligible[index]])
+
+    def _set_all_checks(self, state: Qt.CheckState):
+        for i in range(self.value_list.count()):
+            self.value_list.item(i).setCheckState(state)
+
     def _on_clear_filter(self):
-        """Clear this column's filter: accept with result_filter=None (proxy pops it)."""
+        """Clear this column's filter: accept with result_filter=None."""
         self.result_filter = None
         self.accept()
 
     def _on_accept(self):
-        if self.is_numeric:
+        kind = self.eligible[self.type_combo.currentIndex()]
+        if kind == "range":
             lo = self.min_edit.text().strip()
             hi = self.max_edit.text().strip()
             try:
@@ -170,7 +246,7 @@ class ColumnFilterDialog(QDialog):
                 QMessageBox.warning(self, "Filter", "Min must be <= Max.")
                 return
             self.result_filter = ColumnFilter(kind="range", min=lo_f, max=hi_f)
-        else:
+        elif kind == "values":
             checked = {
                 self.value_list.item(i).text()
                 for i in range(self.value_list.count())
@@ -178,5 +254,10 @@ class ColumnFilterDialog(QDialog):
             }
             self.result_filter = ColumnFilter(
                 kind="values", values=checked, exclude=False
+            )
+        else:  # substring
+            text = self.substring_edit.text()
+            self.result_filter = (
+                ColumnFilter(kind="substring", substring=text) if text else None
             )
         self.accept()
