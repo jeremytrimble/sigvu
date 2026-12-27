@@ -184,3 +184,21 @@ def test_no_recent_submenu_when_empty(qapp, tmpdir):
         assert "recent_menu" not in actions  # empty recents -> no submenu at all
     finally:
         settings.remove("recentCustomColumns")
+
+
+def test_filter_substring_via_proxy_and_has_filters(qapp, tmpdir):
+    model = _model(qapp, tmpdir, DEFS)
+    proxy = AnnotationsSortFilterProxyModel()
+    proxy.setSourceModel(model)
+    assert proxy.rowCount() == 3
+    assert not proxy.has_filters  # RED now: property missing
+    # "m" (case-insensitive) is in "FM" (row 0) and "AM" (row 1);
+    # the missing-mode row (None) never matches.
+    proxy.set_column_filter(10, ColumnFilter(kind="substring", substring="m"))
+    assert proxy.rowCount() == 2
+    assert proxy.has_filters
+    proxy.set_column_filter(9, ColumnFilter(kind="range", min=10.0))
+    assert proxy.rowCount() == 1  # only SNR=15 row (AM) survives both
+    proxy.clear_column_filters()
+    assert not proxy.has_filters
+    assert proxy.rowCount() == 3

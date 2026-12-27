@@ -472,6 +472,11 @@ class AnnotationsSortFilterProxyModel(QSortFilterProxyModel):
         self._column_filters.clear()
         self.invalidateFilter()
 
+    @property
+    def has_filters(self) -> bool:
+        """True when at least one column filter is active."""
+        return bool(self._column_filters)
+
     def filterAcceptsRow(self, source_row, source_parent):
         src = self.sourceModel()
         if src is None:
