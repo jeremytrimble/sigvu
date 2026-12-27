@@ -217,3 +217,47 @@ def test_annotations_menu_clear_all_filters(qapp, tmpdir):
         w.deleteLater()
         qapp.processEvents()
         settings.clear()
+
+
+def test_annotations_dock_title_shows_filtered_counts(qapp, tmpdir):
+    from PyQt6.QtCore import QSettings as _QS
+
+    from conftest import load_capture
+    from sigvu.custom_columns import ColumnFilter
+    from sigvu.main import MainWindow
+    from sigvu.ui_constants import SETTINGS_APPLICATION, SETTINGS_ORGANIZATION
+    from test_lock_times import _make_app_with_state
+
+    _make_app_with_state(qapp)
+    lf, capture_id = load_capture(
+        qapp,
+        tmpdir,
+        [
+            {"start_index": 0, "length": 100_000, "core:label": "a"},
+            {"start_index": 500_000, "length": 100_000, "core:label": "b"},
+            {"start_index": 1_000_000, "length": 100_000, "core:label": "c"},
+        ],
+    )
+    qapp.app_state.set_selected_capture(capture_id)
+    settings = _QS(SETTINGS_ORGANIZATION, SETTINGS_APPLICATION)
+    settings.clear()
+    w = MainWindow()
+    try:
+        # Re-emit so the table's model (subscribed after set_selected_capture)
+        # has rows — same pattern as test_annotations_menu_clear_all_filters.
+        qapp.app_state.selected_capture_changed.emit(capture_id)
+        assert w.annotation_dock.windowTitle() == "Annotations (3)"  # existing
+        proxy = w.annotation_table.proxy_model
+        # Base "Label" column is 1 (Visible=0, Label=1; col 3 is End Time).
+        proxy.set_column_filter(1, ColumnFilter(kind="values", values={"a"}))
+        assert (
+            w.annotation_dock.windowTitle() == "Annotations (1 of 3 shown)"
+        )  # RED now: stays "Annotations (3)"
+        proxy.clear_column_filters()
+        assert w.annotation_dock.windowTitle() == "Annotations (3)"
+        lf.save()
+    finally:
+        w.close()
+        w.deleteLater()
+        qapp.processEvents()
+        settings.clear()

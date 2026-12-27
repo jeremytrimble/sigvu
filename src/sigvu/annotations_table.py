@@ -1,4 +1,10 @@
-from PyQt6.QtCore import QAbstractTableModel, Qt, QSortFilterProxyModel, QModelIndex
+from PyQt6.QtCore import (
+    QAbstractTableModel,
+    Qt,
+    QSortFilterProxyModel,
+    QModelIndex,
+    pyqtSignal,
+)
 from PyQt6.QtWidgets import (
     QTableWidget,
     QTableWidgetItem,
@@ -466,11 +472,19 @@ class AnnotationsSortFilterProxyModel(QSortFilterProxyModel):
             self._column_filters.pop(col, None)
         else:
             self._column_filters[col] = filt
+        # Qt >= 6 re-filters silently here (no layoutChanged without
+        # persistent indexes), so emit the pair ourselves: the row mapping
+        # genuinely changed and consumers (AnnotationsTable's dock-caption
+        # counts) listen on layoutChanged.
+        self.layoutAboutToBeChanged.emit()
         self.invalidateFilter()
+        self.layoutChanged.emit()
 
     def clear_column_filters(self) -> None:
         self._column_filters.clear()
+        self.layoutAboutToBeChanged.emit()
         self.invalidateFilter()
+        self.layoutChanged.emit()
 
     @property
     def has_filters(self) -> bool:
@@ -515,6 +529,10 @@ class AnnotationsSortFilterProxyModel(QSortFilterProxyModel):
 
 
 class AnnotationsTable(QWidget):
+    # (shown, total) emitted whenever filters or model contents change;
+    # MainWindow uses it for the dock caption.
+    filter_counts_changed = pyqtSignal(int, int)
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.table = QTableView(self)
@@ -538,6 +556,14 @@ class AnnotationsTable(QWidget):
         self.layout = QHBoxLayout()
         self.layout.addWidget(self.table)
         self.setLayout(self.layout)
+
+        # Keep the dock caption's "(X of Y shown)" current: emit counts on
+        # filter changes (proxy layoutChanged), capture switches (modelReset),
+        # and annotation add/remove (rowsInserted/Removed).
+        self.proxy_model.layoutChanged.connect(self._emit_filter_counts)
+        self.model.modelReset.connect(self._emit_filter_counts)
+        self.model.rowsInserted.connect(lambda *a: self._emit_filter_counts())
+        self.model.rowsRemoved.connect(lambda *a: self._emit_filter_counts())
 
         # Track current sort column and order for toggling
         self._current_sort_column = -1
@@ -772,6 +798,11 @@ class AnnotationsTable(QWidget):
     def clear_all_filters(self) -> None:
         """Remove every column filter (Annotations menu + header menu)."""
         self.proxy_model.clear_column_filters()
+
+    def _emit_filter_counts(self):
+        self.filter_counts_changed.emit(
+            self.proxy_model.rowCount(), self.model.rowCount(None)
+        )
 
     def _open_filter_dialog(self, col: int):
         from .custom_column_dialogs import ColumnFilterDialog

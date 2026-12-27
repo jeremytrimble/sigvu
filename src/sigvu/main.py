@@ -281,6 +281,9 @@ class MainWindow(QMainWindow):
 
         app_state.loaded_files_changed.connect(self._update_captures_dock_title)
         app_state.annotation_changed.connect(self._update_annotations_dock_title)
+        self.annotation_table.filter_counts_changed.connect(
+            lambda *a: self._update_annotations_dock_title()
+        )
         app_state.selected_capture_changed.connect(
             self._update_captures_and_annotation_dock_titles
         )
@@ -346,7 +349,12 @@ class MainWindow(QMainWindow):
     def _update_annotations_dock_title(self, *args, **kwargs):
         app_state: AppState = QApplication.instance().app_state
         current_capture_id = app_state._selected_capture
-        if current_capture_id is not None:
+        shown = self.annotation_table.proxy_model.rowCount()
+        total = self.annotation_table.model.rowCount(None)
+        if current_capture_id is not None and total and shown < total:
+            # A column filter is hiding rows (owner-requested visibility).
+            title = f"Annotations ({shown} of {total} shown)"
+        elif current_capture_id is not None:
             current_file = app_state._loaded_files._capture_id_to_capture[
                 current_capture_id
             ].parent_loadedfile

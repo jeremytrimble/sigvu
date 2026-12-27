@@ -221,3 +221,15 @@ def test_clear_all_filters_and_header_menu_entry(qapp, tmpdir):
     assert table.proxy_model.rowCount() == 3
     _, actions = table._build_header_menu(9, lf)
     assert not actions["clear_all"].isEnabled()  # nothing to clear
+
+
+def test_filter_counts_changed_signal(qapp, tmpdir):
+    table, lf = _table_with_defs(qapp, tmpdir, DEFS)
+    emissions = []
+    table.filter_counts_changed.connect(  # RED now: AttributeError
+        lambda s, t: emissions.append((s, t))
+    )
+    table.proxy_model.set_column_filter(9, ColumnFilter(kind="range", min=10.0))
+    assert (1, 3) in emissions
+    table.clear_all_filters()
+    assert emissions[-1] == (3, 3)
