@@ -24,6 +24,46 @@ def test_annotation_to_selection_sets_intervals(qapp, tmpdir):
     assert app_state._time_interval == pytest.approx((0.5, 0.6))
 
 
+def test_annotation_to_selection_menu_action(qapp, tmpdir):
+    from PyQt6.QtCore import QSettings as _QS
+
+    from conftest import load_capture
+    from sigvu.main import MainWindow
+    from sigvu.ui_constants import SETTINGS_APPLICATION, SETTINGS_ORGANIZATION
+    from test_lock_times import _make_app_with_state
+
+    _make_app_with_state(qapp)
+    lf, capture_id = load_capture(
+        qapp,
+        tmpdir,
+        [{"start_index": 500_000, "length": 100_000, "core:label": "m"}],
+    )
+    qapp.app_state.set_selected_capture(capture_id)
+    settings = _QS(SETTINGS_ORGANIZATION, SETTINGS_APPLICATION)
+    settings.clear()
+    w = MainWindow()
+    try:
+        # Harness lesson (filter plan Rev 1.1): re-emit after construction.
+        qapp.app_state.selected_capture_changed.emit(capture_id)
+        ann_menu = next(
+            m.menu() for m in w.menuBar().actions() if m.text() == "&Annotations"
+        )
+        act = next(
+            a for a in ann_menu.actions() if a.text() == "Annotation to Selection"
+        )  # RED: StopIteration
+        assert act.shortcut().toString() == "Ctrl+Y"
+        w.annotation_table.table.selectRow(0)  # exercises selection resolution
+        act.trigger()
+        assert qapp.app_state._time_interval == pytest.approx((0.5, 0.6))
+        assert qapp.app_state._frequency_interval is None
+        lf.save()
+    finally:
+        w.close()
+        w.deleteLater()
+        qapp.processEvents()
+        settings.clear()
+
+
 def test_annotation_to_selection_uses_frequency_bounds(qapp, tmpdir):
     from conftest import load_capture
     from sigvu.annotations_table import AnnotationsTable

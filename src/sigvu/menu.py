@@ -304,6 +304,17 @@ def populate_menubar(menu_bar: QMenuBar, parent: QObject):
         lambda: create_annotation_from_selection()
     )
 
+    annotation_to_selection_action = QAction(
+        text="Annotation to Selection", parent=parent
+    )
+    annotation_to_selection_action.setShortcut("Ctrl+Y")
+    annotation_to_selection_action.setStatusTip(
+        "Set the ROI to the selected annotation's time/frequency extents"
+    )
+    annotation_to_selection_action.triggered.connect(
+        lambda: parent.annotation_table.annotation_to_selection()
+    )
+
     show_all_action = QAction(text="Show All Annotations", parent=parent)
     # show_all_action.setShortcut("Ctrl+E")
     show_all_action.triggered.connect(show_all_annotations)
@@ -332,6 +343,7 @@ def populate_menubar(menu_bar: QMenuBar, parent: QObject):
 
     annotations_menu = QMenu("&Annotations", menu_bar)
     annotations_menu.addAction(annotation_from_selection)
+    annotations_menu.addAction(annotation_to_selection_action)
     annotations_menu.addSeparator()
     annotations_menu.addAction(show_all_action)
     annotations_menu.addAction(hide_all_action)
