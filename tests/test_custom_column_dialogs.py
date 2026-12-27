@@ -168,3 +168,52 @@ def test_dialog_range_regression(qtbot):
     d.min_edit.setText("10")
     d._on_accept()
     assert d.result_filter == ColumnFilter(kind="range", min=10.0, max=None)
+
+
+def test_annotations_menu_clear_all_filters(qapp, tmpdir):
+    from PyQt6.QtCore import QSettings as _QS
+
+    from conftest import load_capture
+    from sigvu.custom_columns import ColumnFilter
+    from sigvu.main import MainWindow
+    from sigvu.ui_constants import SETTINGS_APPLICATION, SETTINGS_ORGANIZATION
+    from test_lock_times import _make_app_with_state
+
+    _make_app_with_state(qapp)
+    lf, capture_id = load_capture(
+        qapp,
+        tmpdir,
+        [
+            {"start_index": 0, "length": 100_000, "core:label": "a"},
+            {"start_index": 500_000, "length": 100_000, "core:label": "b"},
+            {"start_index": 1_000_000, "length": 100_000, "core:label": "c"},
+        ],
+    )
+    qapp.app_state.set_selected_capture(capture_id)
+    settings = _QS(SETTINGS_ORGANIZATION, SETTINGS_APPLICATION)
+    settings.clear()
+    w = MainWindow()
+    try:
+        # set_selected_capture fired before the table's model subscribed
+        # (same id re-call early-returns); re-emit so rows exist, per the
+        # "create model before emitting" pattern in test_lock_times et al.
+        qapp.app_state.selected_capture_changed.emit(capture_id)
+        proxy = w.annotation_table.proxy_model
+        # Base "Label" column is 1 (Visible=0, Label=1; col 3 is End Time).
+        proxy.set_column_filter(1, ColumnFilter(kind="values", values={"a"}))
+        assert proxy.rowCount() == 1
+        ann_menu = next(
+            m.menu() for m in w.menuBar().actions() if m.text() == "&Annotations"
+        )
+        act = next(
+            a for a in ann_menu.actions() if a.text() == "Clear All Filters"
+        )  # RED now: StopIteration
+        act.trigger()
+        assert proxy.rowCount() == 3
+        assert not proxy.has_filters
+        lf.save()  # see Rev-2 note in add_custom_column test: save before close
+    finally:
+        w.close()
+        w.deleteLater()
+        qapp.processEvents()
+        settings.clear()

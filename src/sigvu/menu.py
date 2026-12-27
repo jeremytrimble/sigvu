@@ -324,6 +324,12 @@ def populate_menubar(menu_bar: QMenuBar, parent: QObject):
         lambda: parent.annotation_table.prompt_add_custom_column()
     )
 
+    clear_all_filters_action = QAction(text="Clear All Filters", parent=parent)
+    clear_all_filters_action.setStatusTip("Remove all annotation-table column filters")
+    clear_all_filters_action.triggered.connect(
+        lambda: parent.annotation_table.clear_all_filters()
+    )
+
     annotations_menu = QMenu("&Annotations", menu_bar)
     annotations_menu.addAction(annotation_from_selection)
     annotations_menu.addSeparator()
@@ -332,6 +338,7 @@ def populate_menubar(menu_bar: QMenuBar, parent: QObject):
     annotations_menu.addAction(toggle_all_action)
     annotations_menu.addSeparator()
     annotations_menu.addAction(add_custom_column_action)
+    annotations_menu.addAction(clear_all_filters_action)
 
     # View menu for toggling plot visibility
     view_menu = QMenu("&View", menu_bar)

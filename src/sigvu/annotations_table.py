@@ -724,6 +724,8 @@ class AnnotationsTable(QWidget):
             actions["filter"] = menu.addAction("Filter…")
         elif logical_col > 0:
             actions["filter"] = menu.addAction("Filter…")
+        actions["clear_all"] = menu.addAction("Clear All Filters")
+        actions["clear_all"].setEnabled(self.proxy_model.has_filters)
         menu.addSeparator()
         recents = load_recent_columns()
         if recents:
@@ -764,6 +766,12 @@ class AnnotationsTable(QWidget):
             loaded_file.set_annotation_display_field(None if was_checked else json_path)
         elif action is actions.get("filter"):
             self._open_filter_dialog(logical_col)
+        elif action is actions.get("clear_all"):
+            self.clear_all_filters()
+
+    def clear_all_filters(self) -> None:
+        """Remove every column filter (Annotations menu + header menu)."""
+        self.proxy_model.clear_column_filters()
 
     def _open_filter_dialog(self, col: int):
         from .custom_column_dialogs import ColumnFilterDialog

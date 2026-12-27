@@ -108,6 +108,11 @@ def _table_with_defs(qapp, tmpdir, defs=None):
     )
     qapp.app_state.set_selected_capture(capture_id)
     table = AnnotationsTable()
+    # set_selected_capture above fired before the table's model subscribed
+    # (re-calling it with the same id early-returns), so re-emit now that the
+    # model exists to populate rows — same pattern as
+    # test_annotations_table_sorting.py ("create model before emitting").
+    qapp.app_state.selected_capture_changed.emit(capture_id)
     if defs:
         lf.set_custom_columns(list(defs))
         assert [c.name for c in table.model.custom_columns()] == [c.name for c in defs]
@@ -202,3 +207,17 @@ def test_filter_substring_via_proxy_and_has_filters(qapp, tmpdir):
     proxy.clear_column_filters()
     assert not proxy.has_filters
     assert proxy.rowCount() == 3
+
+
+def test_clear_all_filters_and_header_menu_entry(qapp, tmpdir):
+    table, lf = _table_with_defs(qapp, tmpdir, DEFS)
+    table.proxy_model.set_column_filter(9, ColumnFilter(kind="range", min=10.0))
+    table.proxy_model.set_column_filter(10, ColumnFilter(kind="values", values={"FM"}))
+    assert table.proxy_model.rowCount() == 0  # SNR>=10 AND Mode==FM unsatisfiable
+    _, actions = table._build_header_menu(9, lf)
+    assert "clear_all" in actions  # RED now
+    assert actions["clear_all"].isEnabled()  # filters active
+    table.clear_all_filters()
+    assert table.proxy_model.rowCount() == 3
+    _, actions = table._build_header_menu(9, lf)
+    assert not actions["clear_all"].isEnabled()  # nothing to clear
